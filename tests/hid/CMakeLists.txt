@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20)
+set(CONFIG_APPLICATION_DEFINED_SYSCALL true)
+set(Z /workspace/zmk/app)
+list(APPEND DTS_ROOT ${Z})
+list(APPEND SYSCALL_INCLUDE_DIRS ${Z}/include)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(b1_hid_test)
+target_include_directories(app PRIVATE ${Z}/include /project/core/include)
+zephyr_linker_sources(RODATA ${Z}/include/linker/zmk-events.ld)
+target_sources(app PRIVATE main.c ${Z}/src/hid.c ${Z}/src/event_manager.c
+  ${Z}/src/events/keycode_state_changed.c ${Z}/src/events/position_state_changed.c
+  ${Z}/src/events/endpoint_changed.c)
+if(B1_ROUTER)
+  target_compile_definitions(app PRIVATE B1_TEST B1_ROUTER)
+  target_sources(app PRIVATE /project/core/src/sebeol.c /project/firmware/zmk/adapter.c)
+endif()
+target_sources(app PRIVATE ${Z}/src/hid_listener.c trailing.c)

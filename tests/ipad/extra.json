@@ -1,0 +1,76 @@
+[
+  {
+    "actual": "까",
+    "downs": [
+      21,
+      14
+    ],
+    "keys": "Rk",
+    "log": [
+      "164465.003  text []  marked []",
+      "164481.699  ↓ HID 225  mods 131072",
+      "164481.716  ↓ HID 21  mods 131072",
+      "164481.728  ↑ HID 21  mods 131072",
+      "164481.737  ↑ HID 225  mods 131072",
+      "164481.756  text [ㄲ]  marked []",
+      "164481.791  ↓ HID 14  mods 0",
+      "164481.799  ↑ HID 14  mods 0",
+      "164481.834  text [까]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄲ",
+      "까"
+    ],
+    "shift": [
+      true,
+      false
+    ]
+  },
+  {
+    "actual": "갑",
+    "downs": [
+      21,
+      14,
+      20,
+      23,
+      42
+    ],
+    "keys": "rkqt + Backspace",
+    "log": [
+      "164490.895  text []  marked []",
+      "164490.977  ↓ HID 21  mods 0",
+      "164490.994  text [ㄱ]  marked []",
+      "164491.007  ↑ HID 21  mods 0",
+      "164491.135  ↓ HID 14  mods 0",
+      "164491.146  ↑ HID 14  mods 0",
+      "164491.155  text [가]  marked []",
+      "164491.245  ↓ HID 20  mods 0",
+      "164491.259  ↑ HID 20  mods 0",
+      "164491.268  ↓ HID 23  mods 0",
+      "164491.280  text [갑]  marked []",
+      "164491.286  ↑ HID 23  mods 0",
+      "164491.316  text [값]  marked []",
+      "164491.337  ↓ HID 42  mods 0",
+      "164491.356  ↑ HID 42  mods 0",
+      "164491.366  text [갑]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄱ",
+      "가",
+      "갑",
+      "값",
+      "갑"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+]

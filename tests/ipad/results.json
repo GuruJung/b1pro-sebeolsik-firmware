@@ -1,0 +1,387 @@
+[
+  {
+    "actual": "가",
+    "downs": [
+      21,
+      14
+    ],
+    "keys": "rk",
+    "log": [
+      "163898.538  text []  marked []",
+      "164022.861  ↓ HID 21  mods 0",
+      "164022.904  ↑ HID 21  mods 0",
+      "164022.947  text [ㄱ]  marked []",
+      "164023.129  ↓ HID 14  mods 0",
+      "164023.141  ↑ HID 14  mods 0",
+      "164023.171  text [가]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄱ",
+      "가"
+    ],
+    "shift": [
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "각가",
+    "downs": [
+      21,
+      14,
+      21,
+      21,
+      14
+    ],
+    "keys": "rkrrk",
+    "log": [
+      "164116.786  text []  marked []",
+      "164125.856  ↓ HID 21  mods 0",
+      "164125.873  text [ㄱ]  marked []",
+      "164125.881  ↑ HID 21  mods 0",
+      "164125.919  ↓ HID 14  mods 0",
+      "164125.928  ↑ HID 14  mods 0",
+      "164125.937  text [가]  marked []",
+      "164125.985  ↓ HID 21  mods 0",
+      "164125.996  ↑ HID 21  mods 0",
+      "164126.008  text [각]  marked []",
+      "164126.037  ↓ HID 21  mods 0",
+      "164126.046  ↑ HID 21  mods 0",
+      "164126.065  text [각ㄱ]  marked []",
+      "164126.074  ↓ HID 14  mods 0",
+      "164126.084  ↑ HID 14  mods 0",
+      "164126.094  text [각가]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄱ",
+      "가",
+      "각",
+      "각ㄱ",
+      "각가"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "가까",
+    "downs": [
+      21,
+      14,
+      21,
+      14
+    ],
+    "keys": "rkRk",
+    "log": [
+      "164133.597  text []  marked []",
+      "164138.841  ↓ HID 21  mods 0",
+      "164138.852  ↑ HID 21  mods 0",
+      "164138.857  text [ㄱ]  marked []",
+      "164138.928  ↓ HID 14  mods 0",
+      "164138.938  ↑ HID 14  mods 0",
+      "164138.946  text [가]  marked []",
+      "164139.002  ↓ HID 225  mods 131072",
+      "164139.015  ↓ HID 21  mods 131072",
+      "164139.025  ↑ HID 21  mods 131072",
+      "164139.035  text [갂]  marked []",
+      "164139.043  ↑ HID 225  mods 131072",
+      "164139.070  ↓ HID 14  mods 0",
+      "164139.086  ↑ HID 14  mods 0",
+      "164139.107  text [가까]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄱ",
+      "가",
+      "갂",
+      "가까"
+    ],
+    "shift": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  {
+    "actual": "값",
+    "downs": [
+      21,
+      14,
+      20,
+      23
+    ],
+    "keys": "rkqt",
+    "log": [
+      "164145.973  text []  marked []",
+      "164151.660  ↓ HID 21  mods 0",
+      "164151.674  ↑ HID 21  mods 0",
+      "164151.679  text [ㄱ]  marked []",
+      "164151.778  ↓ HID 14  mods 0",
+      "164151.789  ↑ HID 14  mods 0",
+      "164151.797  text [가]  marked []",
+      "164151.935  ↓ HID 20  mods 0",
+      "164151.946  ↑ HID 20  mods 0",
+      "164151.954  text [갑]  marked []",
+      "164152.002  ↓ HID 23  mods 0",
+      "164152.012  ↑ HID 23  mods 0",
+      "164152.022  text [값]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㄱ",
+      "가",
+      "갑",
+      "값"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "한글",
+    "downs": [
+      10,
+      14,
+      22,
+      21,
+      16,
+      9
+    ],
+    "keys": "gksrmf",
+    "log": [
+      "164159.265  text []  marked []",
+      "164170.165  ↓ HID 10  mods 0",
+      "164170.187  ↑ HID 10  mods 0",
+      "164170.201  text [ㅎ]  marked []",
+      "164170.252  ↓ HID 14  mods 0",
+      "164170.262  ↑ HID 14  mods 0",
+      "164170.272  text [하]  marked []",
+      "164170.378  ↓ HID 22  mods 0",
+      "164170.391  ↑ HID 22  mods 0",
+      "164170.400  text [한]  marked []",
+      "164170.521  ↓ HID 21  mods 0",
+      "164170.538  ↑ HID 21  mods 0",
+      "164170.544  text [한ㄱ]  marked []",
+      "164170.569  ↓ HID 16  mods 0",
+      "164170.579  ↑ HID 16  mods 0",
+      "164170.598  text [한그]  marked []",
+      "164170.752  ↓ HID 9  mods 0",
+      "164170.764  ↑ HID 9  mods 0",
+      "164170.774  text [한글]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㅎ",
+      "하",
+      "한",
+      "한ㄱ",
+      "한그",
+      "한글"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "있다",
+    "downs": [
+      7,
+      15,
+      23,
+      8,
+      14
+    ],
+    "keys": "dlTek",
+    "log": [
+      "164171.248  text []  marked []",
+      "164176.705  ↓ HID 7  mods 0",
+      "164176.715  ↑ HID 7  mods 0",
+      "164176.720  text [ㅇ]  marked []",
+      "164176.740  ↓ HID 15  mods 0",
+      "164176.749  ↑ HID 15  mods 0",
+      "164176.760  text [이]  marked []",
+      "164176.852  ↓ HID 225  mods 131072",
+      "164176.856  ↓ HID 23  mods 131072",
+      "164176.869  ↑ HID 23  mods 131072",
+      "164176.878  text [있]  marked []",
+      "164176.890  ↑ HID 225  mods 131072",
+      "164176.909  ↓ HID 8  mods 0",
+      "164176.921  ↑ HID 8  mods 0",
+      "164176.937  text [있ㄷ]  marked []",
+      "164177.035  ↓ HID 14  mods 0",
+      "164177.053  ↑ HID 14  mods 0",
+      "164177.063  text [있다]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㅇ",
+      "이",
+      "있",
+      "있ㄷ",
+      "있다"
+    ],
+    "shift": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "없다",
+    "downs": [
+      7,
+      13,
+      20,
+      23,
+      8,
+      14
+    ],
+    "keys": "djqtek",
+    "log": [
+      "164177.564  text []  marked []",
+      "164182.758  ↓ HID 7  mods 0",
+      "164182.775  text [ㅇ]  marked []",
+      "164182.789  ↑ HID 7  mods 0",
+      "164182.878  ↓ HID 13  mods 0",
+      "164182.890  ↑ HID 13  mods 0",
+      "164182.898  text [어]  marked []",
+      "164183.003  ↓ HID 20  mods 0",
+      "164183.016  ↑ HID 20  mods 0",
+      "164183.024  text [업]  marked []",
+      "164183.069  ↓ HID 23  mods 0",
+      "164183.080  ↑ HID 23  mods 0",
+      "164183.090  text [없]  marked []",
+      "164183.219  ↓ HID 8  mods 0",
+      "164183.231  ↑ HID 8  mods 0",
+      "164183.236  text [없ㄷ]  marked []",
+      "164183.257  ↓ HID 14  mods 0",
+      "164183.270  ↑ HID 14  mods 0",
+      "164183.282  text [없다]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㅇ",
+      "어",
+      "업",
+      "없",
+      "없ㄷ",
+      "없다"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "학교",
+    "downs": [
+      10,
+      14,
+      21,
+      21,
+      28
+    ],
+    "keys": "gkrry",
+    "log": [
+      "164183.776  text []  marked []",
+      "164189.232  ↓ HID 10  mods 0",
+      "164189.242  ↑ HID 10  mods 0",
+      "164189.247  text [ㅎ]  marked []",
+      "164189.269  ↓ HID 14  mods 0",
+      "164189.278  ↑ HID 14  mods 0",
+      "164189.297  text [하]  marked []",
+      "164189.378  ↓ HID 21  mods 0",
+      "164189.389  ↑ HID 21  mods 0",
+      "164189.398  text [학]  marked []",
+      "164189.452  ↓ HID 21  mods 0",
+      "164189.464  ↑ HID 21  mods 0",
+      "164189.469  text [학ㄱ]  marked []",
+      "164189.502  ↓ HID 28  mods 0",
+      "164189.514  ↑ HID 28  mods 0",
+      "164189.524  text [학교]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "ㅎ",
+      "하",
+      "학",
+      "학ㄱ",
+      "학교"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "actual": "2026",
+    "downs": [
+      31,
+      39,
+      31,
+      35
+    ],
+    "keys": "2026",
+    "log": [
+      "164190.031  text []  marked []",
+      "164195.615  ↓ HID 31  mods 0",
+      "164195.626  ↑ HID 31  mods 0",
+      "164195.630  text [2]  marked []",
+      "164195.673  ↓ HID 39  mods 0",
+      "164195.686  ↑ HID 39  mods 0",
+      "164195.691  text [20]  marked []",
+      "164195.719  ↓ HID 31  mods 0",
+      "164195.731  ↑ HID 31  mods 0",
+      "164195.736  text [202]  marked []",
+      "164195.795  ↓ HID 35  mods 0",
+      "164195.805  ↑ HID 35  mods 0",
+      "164195.811  text [2026]  marked []"
+    ],
+    "mode": "ko-KR",
+    "observed": [
+      "",
+      "2",
+      "20",
+      "202",
+      "2026"
+    ],
+    "shift": [
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+]
