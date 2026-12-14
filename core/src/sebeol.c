@@ -1,6 +1,10 @@
 #include "sebeol.h"
 #include <string.h>
 
+/* Notes still showed stray Escape input around 1 s on iPadOS 26.7.3.
+ * Allow another 500 ms only for consecutive bare Esc after KO -> EN. */
+enum { ESC_REPEAT_GUARD_MS = 1500 };
+
 /* ANSI keyboard page, usages 4..56. 50 is the non-US # key. */
 
 
@@ -25,11 +29,24 @@ void sebeol_init(sebeol_state *s) { memset(s, 0, sizeof(*s)); }
 
 /* Keep ownership until key-up, even when changing modes mid-chord. */
 void sebeol_set_mode(sebeol_state *s, enum sebeol_mode mode) {
+    if (mode != NATIVE) s->korean = mode == CONVERT_KO;
     s->mode = mode;
+    s->esc_repeat_until = 0;
+    s->sync_on_esc_up = false;
     s->phase = B1_EMPTY;
     s->pending = 0;
 }
-void sebeol_reset(sebeol_state *s) { sebeol_set_mode(s, NATIVE); }
+void sebeol_reset(sebeol_state *s) {
+    sebeol_set_mode(s, NATIVE);
+    s->korean = false;
+    s->native_caps_down = false;
+    s->esc_down = false;
+}
+
+void sebeol_toggle_mode(sebeol_state *s) {
+    enum sebeol_mode language = s->korean ? CONVERT_KO : CONVERT_EN;
+    sebeol_set_mode(s, s->mode == NATIVE ? language : NATIVE);
+}
 
 static void append(sebeol_output *o, sebeol_tap key) {
     if (!key.usage || o->count == B1_BATCH) { o->error = true; return; }
@@ -95,15 +112,61 @@ sebeol_output sebeol_process(sebeol_state *s, sebeol_input e) {
     uint8_t *slot = &s->consumed[e.usage/8], bit = 1u << (e.usage%8);
     s->last_input = e.timestamp;
     if (e.action == CHANGE_HOST) { sebeol_reset(s); return o; }
+    bool esc = e.action == TYPE_KEY && e.usage == B1_ESC;
+    if (e.down && !esc) {
+        s->sync_on_esc_up = false;
+        s->esc_repeat_until = 0;
+    }
     if (*slot & bit) {
         o.consume = true;
         if (!e.down) *slot &= (uint8_t)~bit;
         return o;
     }
+    /* Keep Esc in the original language. The adapter sends the release
+     * through stock HID before emitting the tap returned on key-up. */
+    if (esc) {
+        if (!e.down) {
+            bool sync = s->sync_on_esc_up && !e.mods && s->mode != NATIVE;
+            s->esc_down = s->sync_on_esc_up = false;
+            if (sync) {
+                bool from_korean = s->mode == CONVERT_KO;
+                append(&o, (sebeol_tap){B1_LANG2,false});
+                sebeol_set_mode(s, CONVERT_EN);
+                /* Notes may insert the literal escape name during an IME
+                 * switch. Bound the window to the first release only. */
+                if (from_korean) s->esc_repeat_until = (uint64_t)e.timestamp + ESC_REPEAT_GUARD_MS;
+            }
+            return o;
+        }
+        if (s->esc_down) return o;
+        s->esc_down = true;
+        if (s->mode == NATIVE) return o;
+        o = sebeol_flush(s);
+        if (e.mods) return o;
+        for (unsigned i=0; i<sizeof(s->consumed); i++)
+            if (s->consumed[i]) return o;
+        if (s->mode == CONVERT_EN && (uint64_t)e.timestamp < s->esc_repeat_until) {
+            /* Keep ownership through release even across the deadline. */
+            s->esc_down = false;
+            *slot |= bit;
+            o.consume = true;
+            return o;
+        }
+        s->sync_on_esc_up = true;
+        return o;
+    }
+    /* Native Caps passes through unchanged. Count one unmodified press,
+     * even when a key repeats or Fn+H occurs before its release. */
+    if (e.action == TYPE_KEY && e.usage == B1_CAPS &&
+        (s->mode == NATIVE || s->native_caps_down)) {
+        if (e.down && !s->native_caps_down && !e.mods) s->korean = !s->korean;
+        s->native_caps_down = e.down;
+        return o;
+    }
     if (!e.down) return o;
     if (e.action == TOGGLE_MODE) {
         o=sebeol_flush(s);
-        sebeol_set_mode(s, s->mode==NATIVE ? CONVERT_KO : NATIVE);
+        sebeol_toggle_mode(s);
     } else if (s->mode == NATIVE) return o;
     else if (e.action == CORRECT_LANGUAGE) {
         o=sebeol_flush(s);

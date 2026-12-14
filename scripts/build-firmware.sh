@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/common.sh"
+probe=n
 case ${1-} in
   baseline) feature=n ;;
   sebeolsik390) feature=y ;;
-  *) echo "usage: $0 baseline|sebeolsik390" >&2; exit 2 ;;
+  lang-probe) feature=y; probe=y ;;
+  *) echo "usage: $0 baseline|sebeolsik390|lang-probe" >&2; exit 2 ;;
 esac
 check_pins
 mkdir -p "build/$1"
@@ -18,7 +20,7 @@ in_builder '
     cmake --build "$d" -j 4
   else
   west build -p auto -b keychron -d "$d" -s zmk/app -- \
-     -DSHIELD=keychron_b1_usn -DCONFIG_B1_SEBEOL="$2" \
+     -DSHIELD=keychron_b1_usn -DCONFIG_B1_SEBEOL="$2" -DCONFIG_B1_LANG_PROBE="$3" \
      -DZMK_CONFIG=/workspace/config/config -DBUILD_VERSION=b1-071a-"$1"
   fi
   cd "$d/zephyr"
@@ -27,14 +29,20 @@ in_builder '
   done
   west list -f "{name}" | grep -vx manifest | xargs west list -f "{name} {path} {sha}" > "$out/manifest.lock"
   west --version > "$out/toolchain.txt"
-' "$1" "$feature" > "build/$1/build.log" 2>&1 || { tail -50 "build/$1/build.log"; exit 1; }
+' "$1" "$feature" "$probe" > "build/$1/build.log" 2>&1 || { tail -50 "build/$1/build.log"; exit 1; }
 dir=build/$1
 grep -qi "^CONFIG_USB_DEVICE_PID=0x071a$" "$dir/.config"
 grep -qi "^CONFIG_USB_DEVICE_VID=0x3434$" "$dir/.config"
 for flag in BOARD_KEYCHRON SHIELD_KEYCHRON_B1_US_N ADAPATIVE_NKRO EN_FIX_CAPS_ALT_DEL ZMK_LAUNCHER ZMK_NRF_24G_ECB; do
   grep -qx "CONFIG_${flag}=y" "$dir/.config" || { echo "Missing $flag"; exit 1; }
 done
-python3 scripts/check-shortcuts.py --dts "$dir/zephyr.dts"
+if [[ $probe = y ]]; then
+  grep -qx CONFIG_B1_LANG_PROBE=y "$dir/.config"
+  python3 scripts/check-shortcuts.py --dts "$dir/zephyr.dts" --probe
+else
+  if grep -qx CONFIG_B1_LANG_PROBE=y "$dir/.config"; then exit 1; fi
+  python3 scripts/check-shortcuts.py --dts "$dir/zephyr.dts"
+fi
 if [[ $feature = y ]]; then
   grep -qx CONFIG_B1_SEBEOL=y "$dir/.config"
   python3 - "$dir/zmk.map" <<'PY'

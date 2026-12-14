@@ -24,14 +24,15 @@ extern volatile uint8_t b1_launcher_conflicts;
 static enum zmk_transport transport = ZMK_TRANSPORT_USB;
 uint8_t macro_running;
 bool get_fn_win_lock(void) {return false;}
-static bool custom;
-uint8_t zmk_keymap_highest_layer_active(void) {return chord ? 1 : 0;}
+static bool custom,win;
+uint8_t zmk_keymap_highest_layer_active(void) {return (win ? 2 : 0)+(chord ? 1 : 0);}
 struct zmk_behavior_binding *get_zmk_keymap(uint8_t layer,uint8_t pos) {
     static struct zmk_behavior_binding fn, base;
     fn.behavior_dev=custom?"KEY_PRESS":"TRANS";
     base.behavior_dev="KEY_PRESS";
-    base.param1=pos==48 ? H : CAPS;
-    return layer?&fn:&base;
+    base.param1=pos==48 ? H : pos==39 ? LEFT_BRACKET : pos==40 ? RIGHT_BRACKET : CAPS;
+    if (!pos) base.param1=custom ? A : ESC;
+    return (layer & 1)?&fn:&base;
 }
 int zmk_ble_active_profile_index(void) {return profile;}
 uint8_t zmk_ble_is_connected(void) {return connected;}
@@ -41,7 +42,12 @@ struct zmk_endpoint_instance zmk_endpoints_selected(void) {
 static struct zmk_hid_keyboard_report logbuf[256];
 extern struct zmk_adapative_nkro adapative_nkro;
 static bool native=true;
+static int consumer_reports;
 int zmk_endpoints_send_report(uint16_t page) {
+    if (page==HID_USAGE_CONSUMER) {
+        consumer_reports++;
+        return 0;
+    }
     CHECK(page==HID_USAGE_KEY && reports<256);
     logbuf[reports]=*zmk_hid_get_keyboard_report();
     if (native) {
@@ -74,6 +80,15 @@ static void position(int pos,bool down) {
         .position=pos,.state=down,.timestamp=k_uptime_get()}));
 }
 static void action(int pos) {chord=true;position(pos,true);chord=false;position(pos,false);}
+/* Mirror the pinned keymap's KEY_PRESS binding which forwards the
+ * original position timestamp to the keycode event. */
+static void physical_esc(bool down) {
+    int64_t when=k_uptime_get();
+    ZMK_EVENT_RAISE(new_zmk_position_state_changed((struct zmk_position_state_changed){
+        .position=0,.state=down,.timestamp=when}));
+    ZMK_EVENT_RAISE(zmk_keycode_state_changed_from_encoded(B1_ESC,down,when));
+}
+static void escape_tap(void) {physical_esc(true);physical_esc(false);}
 static void clean(void) {
     CHECK(!adapative_nkro.kb_keys_count && !adapative_nkro.nkro_bits_count);
     CHECK(!zmk_hid_get_keyboard_report()->body.modifiers);
@@ -81,8 +96,351 @@ static void clean(void) {
 static void expect(int first,int code,int mods) {
     CHECK(first<reports);
     CHECK(logbuf[first].body.keys[0]==code);
+    if (logbuf[first].body.modifiers!=mods)
+        printf("usage=%d expected mods=%d actual=%d\n",code,mods,logbuf[first].body.modifiers);
     CHECK(logbuf[first].body.modifiers==mods);
 }
+#ifdef B1_ROUTER
+/* Enter and leave these tests in CONVERT_KO. Use physical usages so this
+ * exercises the vendor HID code, not the ASCII conversion helper. */
+static void expect_kf(void) {
+    int first=reports;
+    tap(14);tap(9);
+    CHECK(reports==first+4);
+    expect(first,21,0);expect(first+2,14,0); /* rk */
+    clean();
+}
+
+/* Both spellings must emit exactly one Tab, with no synthetic edits.
+ * Compare the whole report, including releases, on each transport. */
+static void check_tab_order(void) {
+    enum { key_r=21, key_k=14, key_f=9, key_g=10, key_m=16, tab=43 };
+    for (int other=0;other<=1;other++) {
+        for (int wait=0;wait<=1;wait++) {
+            const int seq[]={key_r,0,key_k,0,tab,0,other?key_g:key_r,0,key_k,0};
+            struct zmk_hid_keyboard_report baseline[ARRAY_SIZE(seq)];
+            action(48);  /* Native */
+            for (int convert=0;convert<=1;convert++) {
+                reports=0;
+                if (convert) action(48);  /* Restore conversion Korean */
+                tap(convert?key_k:key_r);
+                tap(convert?key_f:key_k);
+                tap(tab);
+                if (wait) k_msleep(500);
+                if (convert) { tap(other?key_m:key_k);tap(key_f); }
+                else { tap(other?key_g:key_r);tap(key_k); }
+                k_msleep(450);  /* No extra key after the idle flush. */
+                CHECK(reports==ARRAY_SIZE(seq));
+                for (size_t i=0;i<ARRAY_SIZE(seq);i++) {
+                    expect(i,seq[i],0);
+                    for (size_t j=1;j<ARRAY_SIZE(logbuf[i].body.keys);j++)
+                        CHECK(!logbuf[i].body.keys[j]);
+                }
+                clean();
+                if (convert) CHECK(!memcmp(baseline,logbuf,sizeof(baseline)));
+                else memcpy(baseline,logbuf,sizeof(baseline));
+            }
+        }
+    }
+    printf("TAB_PARITY %s PASS\n",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
+    reports=0;
+}
+
+static void check_digit_row(int shift) {
+    int modifier=1<<(shift-224);
+    reports=0;
+    expect_kf();
+    key(shift,true);
+    expect(4,0,modifier);
+    for (int digit=31;digit<=39;digit++) { /* 2..0, 390 keeps @#$%^&*() */
+        int first=reports;
+        tap(digit);
+        CHECK(reports==first+2);
+        expect(first,digit,modifier);
+        expect(first+1,0,modifier);
+    }
+    key(shift,false);
+    clean();
+    expect_kf();
+    if (transport==ZMK_TRANSPORT_BLE) {
+        /* Replay the actual report transitions from the simulated endpoint. */
+        printf("DIGIT_ROW %d",shift);
+        for (int i=0;i<reports;i++)
+            printf(" %u:%u",logbuf[i].body.modifiers,logbuf[i].body.keys[0]);
+        puts("");
+    }
+}
+
+static void toggle_language(int shift) {
+    int first=reports;
+    if (!shift) {
+        tap(B1_CAPS);
+        CHECK(reports==first+2);
+    } else {
+        key(shift,true);
+        key(B1_SPACE,true);key(B1_SPACE,true);key(B1_SPACE,false);
+        key(shift,false);
+        CHECK(reports==first+4);
+        first++;
+    }
+    expect(first,B1_CAPS,0);
+    CHECK(!logbuf[first+1].body.keys[0]);
+    clean();
+}
+
+static void check_modes_and_probes(void) {
+    reports=0;
+    action(48);                 /* KO -> Native */
+    action(39);action(40);
+    CHECK(!reports);
+    action(48);
+    expect_kf();
+    toggle_language(0);         /* KO -> EN */
+    int first=reports;
+    action(48);action(48);      /* EN -> Native -> EN */
+    tap(14);tap(9);
+    CHECK(reports==first+4);
+    expect(first,14,0);expect(first+2,9,0);
+    action(48);
+    first=reports;
+    tap(B1_CAPS);               /* Native passes Caps through and remembers KO. */
+    CHECK(reports==first+2);expect(first,57,0);
+    action(48);
+    expect_kf();
+    reports=0;
+    custom=true;
+    action(39);action(40);
+    custom=false;
+    CHECK(!reports);
+    key(225,true);action(39);action(40);key(225,false);
+    CHECK(reports==2);
+    reports=0;
+    for (int pos=39;pos<=40;pos++) {
+        first=reports;
+        chord=true;
+        position(pos,true);position(pos,true);position(pos,false);
+        chord=false;
+#ifdef CONFIG_B1_LANG_PROBE
+        CHECK(reports==first+2);
+        expect(first,pos==39 ? 0x90 : 0x91,0);
+        expect(first+1,0,0);
+        printf("LANG_PROBE %s %d %d released\n",
+               transport==ZMK_TRANSPORT_BLE?"BLE":"USB",pos,logbuf[first].body.keys[0]);
+#else
+        CHECK(reports==first);
+#endif
+        clean();
+    }
+    expect_kf();                /* Probes do not change the converter. */
+    first=reports;
+    tap(41);                    /* Esc generated elsewhere, no physical position. */
+    CHECK(reports==first+2);expect(first,41,0);expect(first+1,0,0);
+    expect_kf();
+    reports=0;
+}
+
+static void check_escape_sync(void) {
+    reports=0;
+    /* Consumer keys have their own report. Cover both chord orders. */
+    consumer_reports=0;
+    position(12,true);key(C_VOL_UP,true);
+    CHECK(zmk_hid_consumer_is_pressed(HID_USAGE_CONSUMER_VOLUME_INCREMENT));
+    escape_tap();
+    position(12,false);key(C_VOL_UP,false);
+    CHECK(reports==2);expect(0,41,0);expect(1,0,0);
+    physical_esc(true);key(C_VOL_UP,true);key(C_VOL_UP,false);physical_esc(false);
+    CHECK(consumer_reports==4 && reports==4);
+    CHECK(!zmk_hid_consumer_is_pressed(HID_USAGE_CONSUMER_VOLUME_INCREMENT));
+    expect_kf();
+    /* Release Fn first, keep the H of Fn+H down while tapping Esc. */
+    action(48);
+    chord=true;position(48,true);chord=false;
+    reports=0;
+    escape_tap();position(48,false);
+    CHECK(reports==2);expect(0,41,0);expect(1,0,0);
+    expect_kf();
+    /* The stock HID listener returns success even on failed sends. Never
+     * follow a failed Esc with LANG2 or swallow an immediate retry. */
+    for (int edge=1;edge<=2;edge++) {
+        reports=downstream_presses=downstream_releases=0;
+        fail_next=edge;escape_tap();
+        CHECK(reports==(edge==1?2:3) && !host_key);
+        expect(0,41,0);expect(1,0,0);
+        if (edge==2) expect(2,0,0);
+        CHECK(downstream_presses==1 && downstream_releases==1);
+        reports=0;
+        escape_tap();
+        CHECK(reports==2);expect(0,41,0);expect(1,0,0);
+        tap(9);expect(2,9,0);clean();
+        action(48);action(42);expect_kf();
+    }
+    /* A second failed release must schedule a retry without another Esc. */
+    reports=0;failed_releases=2;escape_tap();
+    CHECK(reports==3 && host_key==B1_ESC);
+    k_msleep(80);
+    CHECK(reports==4 && !host_key);
+    expect(0,41,0);expect(1,0,0);expect(2,0,0);expect(3,0,0);
+    tap(9);expect(4,9,0);clean();
+    action(48);action(42);expect_kf();
+    printf("ESC_SAFETY %s PASS\n",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
+    reports=0;
+    /* All eight modifiers, Fn and remapped Esc keep their stock behavior. */
+    for (int mod=224;mod<=231;mod++) {
+        int first=reports;
+        key(mod,true);escape_tap();key(mod,false);
+        CHECK(reports==first+4);
+        expect(first+1,B1_ESC,1<<(mod-224));
+        expect(first+2,0,1<<(mod-224));
+    }
+    reports=0;
+    chord=true;escape_tap();chord=false;
+    custom=true;escape_tap();custom=false;
+    CHECK(reports==4);expect(0,41,0);expect(2,41,0);
+    expect_kf();
+    reports=0;
+    /* Starting a chord while Esc is held cancels synchronization, even
+     * if the second key emits no HID event or is released first. */
+    physical_esc(true);key(225,true);key(225,false);physical_esc(false);
+    CHECK(reports==4);
+    physical_esc(true);position(50,true);position(50,false);physical_esc(false);
+    CHECK(reports==6);
+    expect_kf();
+    reports=0;
+    tap(14); /* Pending Korean r must precede stock Esc and then LANG2. */
+    CHECK(!reports);
+    downstream_presses=downstream_releases=0;
+    physical_esc(true);
+    CHECK(reports==3);
+    expect(0,21,0);expect(1,0,0);expect(2,41,0);
+    CHECK(host_key==41);
+    physical_esc(false);
+    CHECK(reports==6);expect(3,0,0);expect(4,0x91,0);expect(5,0,0);clean();
+    CHECK(downstream_presses==1 && downstream_releases==1);
+    printf("ESC_SYNC %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
+    for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
+    puts("");
+    /* Replay kf -> Esc x3 -> kf. Only one Esc and one LANG2 reach HID.
+     * Wireless listeners still get each edge. A vi command ends the run. */
+    toggle_language(0);
+    reports=0;
+    expect_kf();
+    downstream_presses=downstream_releases=0;
+    escape_tap();escape_tap();escape_tap();
+    CHECK(reports==8 && downstream_presses==3 && downstream_releases==3);
+    expect(4,41,0);expect(5,0,0);expect(6,0x91,0);expect(7,0,0);
+    clean();
+    tap(14);tap(9);
+    CHECK(reports==12);expect(8,14,0);expect(10,9,0);
+    printf("ESC_REPEAT %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
+    for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
+    puts("");
+    /* Five presses straddling the former 1 s cutoff, as seen in Notes. */
+    toggle_language(0);
+    reports=0;
+    expect_kf();
+    downstream_presses=downstream_releases=0;
+    for (int i=0;i<5;i++) {
+        if (i) k_msleep(260);
+        escape_tap();
+    }
+    CHECK(reports==8 && downstream_presses==5 && downstream_releases==5);
+    expect(4,41,0);expect(5,0,0);expect(6,0x91,0);expect(7,0,0);
+    tap(14);tap(9);
+    CHECK(reports==12);expect(8,14,0);expect(10,9,0);clean();
+    printf("ESC_FIVE %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
+    for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
+    puts("");
+    /* Also recover when only the host changed language. */
+    win=true;
+    for(int i=0;i<3;i++) {
+        int first=reports;
+        escape_tap();
+        expect(first,41,0);expect(first+1,0,0);
+        expect(first+2,0x91,0);expect(first+3,0,0);
+        CHECK(reports==first+4);
+    }
+    win=false;
+    int first=reports;
+    action(48);escape_tap();action(48);
+    CHECK(reports==first+2);expect(first,41,0);expect(first+1,0,0);
+    tap(14);tap(9);expect(first+2,14,0);expect(first+4,9,0);
+    first=reports;
+    key(9,true);escape_tap();key(9,false);
+    CHECK(reports==first+4);
+    toggle_language(0);
+    expect_kf();
+    /* Reproduce the manual kf -> LANG2 -> Fn+Caps -> kf -> Caps -> kf
+     * trial with a single physical Esc replacing the two manual actions. */
+    reports=0;
+    expect_kf();escape_tap();tap(14);tap(9);
+    CHECK(reports==12);
+    expect(4,41,0);expect(5,0,0);expect(6,0x91,0);expect(7,0,0);
+    expect(8,14,0);expect(10,9,0);
+    toggle_language(0);expect_kf();
+    /* A new shortcut remains usable immediately after synchronization. */
+    reports=0;
+    escape_tap();key(225,true);escape_tap();key(225,false);
+    CHECK(reports==8);expect(5,B1_ESC,2);expect(6,0,2);
+    toggle_language(0);expect_kf();
+    reports=0;
+    escape_tap();chord=true;escape_tap();chord=false;
+    CHECK(reports==6);expect(4,B1_ESC,0);expect(5,0,0);
+    toggle_language(0);expect_kf();
+    reports=0;
+    escape_tap();custom=true;escape_tap();custom=false;
+    CHECK(reports==6);expect(4,B1_ESC,0);expect(5,0,0);
+    toggle_language(0);expect_kf();
+    /* Notes also reproduced after a committed word. No pending jamo. */
+    reports=0;
+    expect_kf();tap(B1_SPACE);escape_tap();tap(14);tap(9);
+    CHECK(reports==14);
+    expect(4,B1_SPACE,0);expect(5,0,0);expect(6,41,0);expect(7,0,0);
+    expect(8,0x91,0);expect(9,0,0);expect(10,14,0);expect(12,9,0);
+    toggle_language(0);expect_kf();
+    if (transport==ZMK_TRANSPORT_BLE) {
+        /* No spare slots for LANG2. Let the stock handler process Esc. */
+        uint8_t byte=0;
+        while (!k_msgq_put(&zmk_hog_keyboard_msgq,&byte,K_NO_WAIT)) {}
+        reports=0;
+        escape_tap();
+        CHECK(reports==2);expect(0,41,0);expect(1,0,0);
+        k_msgq_purge(&zmk_hog_keyboard_msgq);
+        tap(9);expect(2,9,0);
+        action(48);action(42);
+        expect_kf();
+    }
+    /* A failed LANG2 must never eat Esc or leave conversion enabled. */
+    reports=0;
+    fail_next=3;escape_tap();
+    CHECK(reports==4);expect(0,41,0);expect(1,0,0);expect(2,0x91,0);expect(3,0,0);
+    tap(9);expect(4,9,0);clean();
+    action(48);action(42);
+    expect_kf();
+    reports=0;
+    fail_next=4;escape_tap();  /* Retry only LANG2 release, not the tap. */
+    CHECK(reports==5);expect(0,41,0);expect(1,0,0);expect(2,0x91,0);
+    expect(3,0,0);expect(4,0,0);clean();
+    action(48);action(42);
+    expect_kf();
+    reports=0;
+}
+
+static void check_language_roundtrip(int shift) {
+    reports=0;
+    expect_kf();
+    /* Pairs are (Caps,Caps), (Shift,Shift), (Caps,Shift), (Shift,Caps). */
+    int pairs[][2]={{0,0},{shift,shift},{0,shift},{shift,0}};
+    for(int i=0;i<8;i++) {
+        toggle_language(pairs[i%4][0]);
+        int first=reports;
+        tap(14);tap(9);
+        CHECK(reports==first+4);
+        expect(first,14,0);expect(first+2,9,0); /* English kf */
+        toggle_language(pairs[i%4][1]);
+        expect_kf();
+    }
+}
+#endif
 void main(void) {
     setvbuf(stdout,NULL,_IOLBF,0);
     key(225,true);
@@ -90,7 +448,7 @@ void main(void) {
     CHECK(adapative_nkro.nkro_bits_count==1);
     for(int i=10;i>=4;i--)key(i,false);
     key(225,false);
-    tap(11);tap(57);tap(44);tap(14);tap(14);
+    tap(11);tap(57);tap(44);tap(14);tap(14);escape_tap();
     clean();
 #ifdef B1_ROUTER
     native=false;
@@ -101,8 +459,32 @@ void main(void) {
     tap(9);expect(0,9,0);
     reports=0;
     custom=false;
+    /* The common Native transcript already included one unmodified Caps. */
     action(48);
     CHECK(!b1_launcher_conflicts);
+    for (int link=0;link<2;link++) {
+        if(link) {
+            transport=ZMK_TRANSPORT_BLE;
+            tap(9); /* exercise endpoint reset before entering conversion */
+            reports=0;
+            action(48);
+            tap(14);tap(9);
+            CHECK(reports==4);
+            expect(0,14,0);expect(2,9,0); /* new endpoint starts in English */
+            toggle_language(0);
+        }
+        check_tab_order();
+        check_modes_and_probes();
+        check_escape_sync();
+        for(int shift=225;shift<=229;shift+=4) {
+            check_language_roundtrip(shift);
+            check_digit_row(shift);
+        }
+    }
+    transport=ZMK_TRANSPORT_USB;
+    tap(9);
+    action(48);action(42);
+    reports=0;
     key(225,true);
     tap(27);  /* X -> qt */
     expect(1,20,0);expect(2,0,2);expect(3,23,0);expect(4,0,2);
@@ -133,32 +515,32 @@ void main(void) {
     reports=0;
     fail_next=2;tap(9);clean();
     CHECK(reports==3);expect(2,0,0);
-    action(48);
+    action(48);action(42);
     reports=0;
     fail_next=1;tap(9);clean();
     tap(9);expect(2,9,0);
-    action(48);tap(14);
+    action(48);action(42);tap(14);
     transport=ZMK_TRANSPORT_BLE;
     ZMK_EVENT_RAISE(new_zmk_endpoint_changed((struct zmk_endpoint_changed){.endpoint=zmk_endpoints_selected()}));
     k_msleep(450);
     CHECK(reports==4);
-    action(48);tap(9);expect(4,14,0);
+    action(48);action(42);tap(9);expect(4,14,0);
     profile++;
     tap(9);expect(6,9,0);
-    action(48);
+    action(48);action(42);
     uint8_t byte=0;
     while (!k_msgq_put(&zmk_hog_keyboard_msgq,&byte,K_NO_WAIT)) {}
     tap(9);CHECK(reports==8);
     tap(9);expect(8,9,0);
     clean();
     k_msgq_purge(&zmk_hog_keyboard_msgq);
-    action(48);
+    action(48);action(42);
     connected=false;
     downstream_presses=downstream_releases=reports=0;
     tap(9);
     CHECK(!reports && downstream_presses==1 && downstream_releases==1);
     connected=true;
-    action(48);
+    action(48);action(42);
     tap(9);
     CHECK(reports==2 && downstream_presses==2 && downstream_releases==2);
     reports=0;
@@ -167,7 +549,7 @@ void main(void) {
     CHECK(reports==3 && host_key==14);
     k_msleep(80);
     CHECK(reports==4 && !host_key);
-    action(48);
+    action(48);action(42);
     failed_releases=2;
     tap(9);
     CHECK(reports==7 && host_key==14);

@@ -11,7 +11,11 @@ target_sources(app PRIVATE main.c ${Z}/src/hid.c ${Z}/src/event_manager.c
   ${Z}/src/events/keycode_state_changed.c ${Z}/src/events/position_state_changed.c
   ${Z}/src/events/endpoint_changed.c)
 if(B1_ROUTER)
+  zephyr_link_libraries(-Wl,--wrap=zmk_endpoints_send_report)
   target_compile_definitions(app PRIVATE B1_TEST B1_ROUTER)
+  if(B1_ROUTER STREQUAL "PROBE")
+    target_compile_definitions(app PRIVATE CONFIG_B1_LANG_PROBE=1)
+  endif()
   target_sources(app PRIVATE /project/core/src/sebeol.c /project/firmware/zmk/adapter.c)
 endif()
 target_sources(app PRIVATE ${Z}/src/hid_listener.c trailing.c)

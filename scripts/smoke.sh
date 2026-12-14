@@ -10,4 +10,5 @@ grep -q "$zmk" firmware/zmk/config/west.yml
 grep -q "$zephyr" firmware/zmk/config/west.yml
 bash scripts/verify-uf2.sh --selftest
 python3 scripts/check-shortcuts.py --selftest >/dev/null
+PYTHONPATH=scripts python3 tests/unit/hardware.py
 echo "071A smoke OK"

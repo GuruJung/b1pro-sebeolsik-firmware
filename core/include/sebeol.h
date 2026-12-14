@@ -5,7 +5,7 @@
 
 enum sebeol_mode { NATIVE, CONVERT_KO, CONVERT_EN };
 enum sebeol_action { TYPE_KEY, TOGGLE_MODE, CORRECT_LANGUAGE, CHANGE_HOST };
-enum { B1_SHIFT=0x22, B1_CAPS=57, B1_SPACE=44, B1_BSPC=42, B1_BATCH=4 };
+enum { B1_SHIFT=0x22, B1_CAPS=57, B1_SPACE=44, B1_BSPC=42, B1_ESC=41, B1_LANG2=0x91, B1_BATCH=4 };
 
 typedef struct {
     uint8_t usage, mods;
@@ -26,12 +26,18 @@ typedef struct {
     enum sebeol_mode mode;
     enum sebeol_phase phase;
     char pending;
+    /* Last language inferred on this endpoint, retained in Native. */
+    bool korean;
+    bool native_caps_down;
+    bool esc_down, sync_on_esc_up;
     uint8_t consumed[32];
     int64_t last_input;
+    uint64_t esc_repeat_until; /* exclusive, milliseconds */
 } sebeol_state;
 
 void sebeol_init(sebeol_state *s);
 void sebeol_reset(sebeol_state *s);
+void sebeol_toggle_mode(sebeol_state *s);
 void sebeol_set_mode(sebeol_state *s, enum sebeol_mode mode);
 sebeol_output sebeol_flush(sebeol_state *s);
 sebeol_output sebeol_process(sebeol_state *s, sebeol_input event);

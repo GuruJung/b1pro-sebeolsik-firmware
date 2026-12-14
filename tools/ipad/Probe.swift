@@ -23,7 +23,15 @@ final class ProbeText: UITextView {
     let field = ProbeText()
     let status = UILabel()
     let history = UITextView()
+    let buttons = UIStackView()
     let goal = UILabel()
+    let replay = ProcessInfo.processInfo.arguments.contains("--replay")
+    let physicalShift = ProcessInfo.processInfo.arguments.contains("--physical-shift")
+    var resultsFile: String {
+        if physicalShift { return "physical-shift-\(ProcessInfo.processInfo.processIdentifier).json" }
+        return diagnostic ? "extra.json" : "results.json"
+    }
+    var shiftUsages = [Int]()
     let diagnostic = ProcessInfo.processInfo.arguments.contains("--diagnostic")
     lazy var cases = diagnostic ? [("Rk", "까"), ("rkqt + Backspace", "갑"), ("Caps, r, Caps, r", "rㄱ")] : [("rk", "가"), ("rkrrk", "각가"), ("rkRk", "가까"),
                  ("rkqt", "값"), ("gksrmf", "한글"), ("dlTek", "있다"),
@@ -36,12 +44,22 @@ final class ProbeText: UITextView {
     var observed = [String]()
     var folder: URL { FileManager.default.urls(for: .documentDirectory, in:.userDomainMask)[0] }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        if replay {
+            let row = "가@#$%^&*()가"
+            cases = [("HID replay / L + R", row + row)]
+        }
+        if physicalShift {
+            let row = "가@#$%^&*()"
+            cases = [("390   kf   +   왼쪽 Shift로 234567890", row),
+                     ("390   kf   +   오른쪽 Shift로 234567890", row),
+                     ("Native   rk   +   오른쪽 Shift로 234567890", row)]
+        }
         let root = UIViewController()
         let w = UIWindow(frame: UIScreen.main.bounds)
         window = w
         root.view.backgroundColor = .systemGroupedBackground
         let title = UILabel()
-        title.text = "B1 Pro   /   두벌식 입력 검사"
+        title.text = physicalShift ? "B1 Pro   /   실물 Shift 비교" : "B1 Pro   /   두벌식 입력 검사"
         title.font = .systemFont(ofSize: 32, weight: .bold)
         goal.font = .monospacedSystemFont(ofSize: 24, weight: .medium)
         status.numberOfLines = 0
@@ -62,29 +80,39 @@ final class ProbeText: UITextView {
             guard let self else { return }
             let code = key.keyCode.rawValue
             self.log("\(pressed ? "↓" : "↑") HID \(code)  mods \(key.modifierFlags.rawValue)")
+            if pressed && (code == 225 || code == 229) { self.shiftUsages.append(code) }
             if pressed && !(224...231).contains(code) {
                 self.down.append(code)
                 self.shift.append(key.modifierFlags.contains(.shift))
+                self.snapshot()
             }
         }
-        let buttons = UIStackView()
+        let guideText = UILabel()
+        guideText.isHidden = !physicalShift
+        guideText.numberOfLines = 0
+        guideText.textColor = .secondaryLabel
+        guideText.text = "1·2번은 kf를 눌러 ‘가’가 나오는 상태에서 시작하세요. 3번 전에 Fn+H로 변환을 끄세요.\n숫자를 끝까지 누른 후 Shift를 떼고, 결과가 달라도 저장하세요."
         buttons.spacing = 14
         for (n, text) in ["결과 저장 · 다음", "다시 입력", "기록 내보내기"].enumerated() {
             var config = UIButton.Configuration.tinted()
+            if physicalShift && n == 2 { continue }
             config.title = text
             let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
                 guard let self else {return}
+                if self.physicalShift && self.results.count == self.cases.count { return }
                 if n == 0 {self.next()}
                 if n == 1 {self.reset()}
                 if n == 2 {
-                    let panel = UIActivityViewController(activityItems: [self.folder.appendingPathComponent(self.diagnostic ? "extra.json" : "results.json")], applicationActivities: nil)
+                    let panel = UIActivityViewController(activityItems: [self.folder.appendingPathComponent(self.resultsFile)], applicationActivities: nil)
                     panel.popoverPresentationController?.sourceView = self.field
                     root.present(panel, animated:true)
                 }
             })
             buttons.addArrangedSubview(button)
         }
-        let stack = UIStackView(arrangedSubviews:[title,goal,field,status,buttons,history])
+        buttons.isHidden = replay
+        goal.numberOfLines = 0
+        let stack = UIStackView(arrangedSubviews:[title,guideText,goal,field,status,buttons,history])
         stack.axis = .vertical
         stack.spacing = 18
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -111,6 +139,7 @@ final class ProbeText: UITextView {
         lines = []; down = []; shift = []; observed = []
         history.text = ""
         goal.text = "\(index+1) / \(cases.count)     \(cases[index].0)    →    \(cases[index].1)"
+        shiftUsages = []
         field.becomeFirstResponder()
         textViewDidChange(field)
     }
@@ -119,19 +148,57 @@ final class ProbeText: UITextView {
         let text = field.text ?? ""
         let mode = field.textInputMode?.primaryLanguage ?? "?"
         status.text = "\(mode)   ·   조합 중 [\(preedit)]   ·   \(text == cases[index].1 ? "일치" : "입력 대기")"
+        if physicalShift {
+            let sides = shiftUsages.map { $0 == 225 ? "왼쪽" : "오른쪽" }.joined(separator: " → ")
+            let digitFlags = zip(down, shift).compactMap { code, flag in
+                (31...39).contains(code) ? (flag ? "●" : "○") : nil
+            }.joined()
+            status.text = "\(mode)  ·  Shift 이벤트   \(sides.isEmpty ? "미관측" : sides)\n숫자별 Shift   \(digitFlags)     ● 적용   ○ 미적용"
+        }
         observed.append(text)
+        snapshot()
         log("text [\(text)]  marked [\(preedit)]")
     }
-    func save(_ name:String,_ value:Any) {
+    // Only the dedicated test launch responds to snapshots. Never replace
+    // the manual UIKit measurements or observe input outside this field.
+    func snapshot() {
+        guard replay else { return }
+        save("replay.json", ["pid": ProcessInfo.processInfo.processIdentifier,
+             "focused": field.isFirstResponder && UIApplication.shared.applicationState == .active,
+             "mode": field.textInputMode?.primaryLanguage ?? "?",
+             "actual": field.text ?? "", "observed": observed,
+             "downs": down, "shift": shift, "shiftUsages": shiftUsages])
+    }
+    func applicationDidBecomeActive(_ application: UIApplication) { snapshot() }
+    func applicationWillResignActive(_ application: UIApplication) {
+        if replay { save("replay.json", ["focused": false]) }
+    }
+    @discardableResult func save(_ name:String,_ value:Any) -> Bool {
         do {
             let bytes = try JSONSerialization.data(withJSONObject:value,options:[.prettyPrinted,.sortedKeys])
             try bytes.write(to:folder.appendingPathComponent(name),options:.atomic)
-        } catch { status.text = error.localizedDescription }
+            return true
+        } catch { status.text = error.localizedDescription; return false }
     }
     func next() {
+        if physicalShift && down.isEmpty {
+            status.text = "물리 키 입력을 확인하지 못했습니다. 키보드 설정을 확인하세요."
+            return
+        }
         results.append(["keys":cases[index].0, "actual":field.text ?? "", "downs":down, "shift":shift,
                         "observed":observed, "log":lines, "mode":field.textInputMode?.primaryLanguage ?? "?"])
-        save(diagnostic ? "extra.json" : "results.json",results)
+        if physicalShift {
+            results[results.count-1]["shiftUsages"] = shiftUsages
+        }
+        guard save(resultsFile,results) else { results.removeLast(); return }
+        if physicalShift && results.count == cases.count {
+            field.resignFirstResponder()
+            field.isEditable = false
+            buttons.isHidden = true
+            goal.text = "세 결과 저장 완료"
+            status.text = results.compactMap { $0["actual"] as? String }.joined(separator: "   /   ")
+            return
+        }
         index = (index+1) % cases.count
         reset()
     }

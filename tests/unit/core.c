@@ -12,13 +12,162 @@ static void show(sebeol_output o) {
     for (int i=0;i<o.count;i++) putchar(sebeol_ascii(o.taps[i].usage,o.taps[i].shift));
 }
 
+static void mode_key(sebeol_state *s, enum sebeol_mode expected) {
+    sebeol_output o=event(s,11,0,true,TOGGLE_MODE);
+    assert(o.consume && !o.count && s->mode==expected);
+    assert(event(s,11,0,false,TYPE_KEY).consume);
+}
+
+static void language_memory(void) {
+    sebeol_state s;
+    sebeol_init(&s);
+    mode_key(&s,CONVERT_EN);
+    mode_key(&s,NATIVE);
+    sebeol_init(&s);
+    /* Native Caps passes through. Remember the first press, even before Fn+H. */
+    for (int repeat=0;repeat<2;repeat++) {
+        sebeol_output o=event(&s,B1_CAPS,0,true,TYPE_KEY);
+        assert(!o.consume && !o.count && s.mode==NATIVE);
+    }
+    mode_key(&s,CONVERT_KO);
+    assert(!event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+    mode_key(&s,NATIVE);
+    assert(!event(&s,B1_CAPS,0,true,TYPE_KEY).consume);
+    assert(!event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+    mode_key(&s,CONVERT_EN);
+    assert(!event(&s,14,0,true,TYPE_KEY).consume);
+    assert(!event(&s,14,0,false,TYPE_KEY).consume);
+    for(int i=0;i<3;i++) {
+        mode_key(&s,NATIVE);
+        assert(!event(&s,B1_CAPS,1,true,TYPE_KEY).consume);
+        assert(!event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+        mode_key(&s,CONVERT_EN);
+    }
+    mode_key(&s,NATIVE);
+    assert(!event(&s,B1_CAPS,0,true,TYPE_KEY).consume);
+    assert(!event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+    mode_key(&s,CONVERT_KO);
+    mode_key(&s,NATIVE);
+    mode_key(&s,CONVERT_KO);
+    assert(event(&s,57,0,true,CORRECT_LANGUAGE).consume);
+    assert(event(&s,57,0,false,TYPE_KEY).consume);
+    mode_key(&s,NATIVE);
+    mode_key(&s,CONVERT_EN);
+    assert(event(&s,B1_CAPS,0,true,TYPE_KEY).consume);
+    assert(event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+    assert(s.mode==CONVERT_KO);
+    event(&s,0,0,true,CHANGE_HOST);
+    mode_key(&s,CONVERT_EN);
+    assert(event(&s,B1_CAPS,0,true,TYPE_KEY).consume);
+    assert(event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
+    assert(s.mode==CONVERT_KO);
+    event(&s,14,0,true,TYPE_KEY);
+    event(&s,14,0,false,TYPE_KEY);
+    sebeol_output out=event(&s,11,0,true,TOGGLE_MODE);
+    assert(out.count==1 && out.taps[0].usage==21 && s.mode==NATIVE);
+    assert(event(&s,11,0,false,TYPE_KEY).consume);
+    mode_key(&s,CONVERT_KO);
+}
+
+static void escape_sync(void) {
+    sebeol_state s;
+    sebeol_init(&s);
+    for (int mode=NATIVE;mode<=CONVERT_EN;mode++) {
+        for (int mods=0;mods<=255;mods++) {
+            sebeol_set_mode(&s,mode);
+            bool sync=mode!=NATIVE && !mods;
+            sebeol_output down=event(&s,B1_ESC,mods,true,TYPE_KEY);
+            sebeol_output held=event(&s,B1_ESC,0,true,TYPE_KEY);
+            sebeol_output up=event(&s,B1_ESC,0,false,TYPE_KEY);
+            assert(!down.consume && !held.consume && !up.consume);
+            assert(!down.count && !held.count && up.count==sync);
+            if (sync) assert(up.taps[0].usage==0x91 && !up.taps[0].shift);
+            assert(!event(&s,B1_ESC,0,false,TYPE_KEY).count);
+            assert((int)s.mode==(sync?CONVERT_EN:mode));
+        }
+    }
+    sebeol_set_mode(&s,CONVERT_KO);
+    event(&s,14,0,true,TYPE_KEY);
+    event(&s,14,0,false,TYPE_KEY);
+    sebeol_output o=event(&s,B1_ESC,0,true,TYPE_KEY);
+    assert(!o.consume && o.count==1 && o.taps[0].usage==21);
+    assert(!s.pending && s.korean && s.mode==CONVERT_KO);
+    o=event(&s,B1_ESC,0,false,TYPE_KEY);
+    assert(!o.consume && o.count==1 && o.taps[0].usage==B1_LANG2);
+    assert(!s.korean && s.mode==CONVERT_EN);
+    mode_key(&s,NATIVE);
+    mode_key(&s,CONVERT_EN);
+    /* Even an alpha key consumed by conversion makes Esc a chord. */
+    sebeol_set_mode(&s,CONVERT_KO);
+    assert(event(&s,9,0,true,TYPE_KEY).consume);
+    assert(!event(&s,B1_ESC,0,true,TYPE_KEY).count && s.mode==CONVERT_KO);
+    o=event(&s,B1_ESC,0,false,TYPE_KEY);
+    assert(!o.consume && !o.count && s.mode==CONVERT_KO);
+    assert(event(&s,9,0,false,TYPE_KEY).consume);
+    event(&s,B1_ESC,0,true,TYPE_KEY);
+    event(&s,225,0,true,TYPE_KEY);
+    event(&s,225,0,false,TYPE_KEY);
+    assert(!event(&s,B1_ESC,0,false,TYPE_KEY).count && s.mode==CONVERT_KO);
+    event(&s,B1_ESC,0,true,TYPE_KEY);
+    event(&s,0,0,true,CHANGE_HOST);
+    sebeol_set_mode(&s,CONVERT_KO);
+    assert(!event(&s,B1_ESC,0,false,TYPE_KEY).count && s.mode==CONVERT_KO);
+}
+
+static void timed_esc(sebeol_state *s, int64_t down, int64_t up, bool suppressed) {
+    sebeol_output a=sebeol_process(s,(sebeol_input){B1_ESC,0,true,TYPE_KEY,down});
+    sebeol_output b=sebeol_process(s,(sebeol_input){B1_ESC,0,false,TYPE_KEY,up});
+    assert(a.consume==suppressed && b.consume==suppressed);
+    assert(!a.count && b.count==!suppressed);
+    if (!suppressed) assert(b.taps[0].usage==B1_LANG2);
+    assert(s->mode==CONVERT_EN && !s->esc_down);
+}
+
+static void escape_repeat(void) {
+    sebeol_state s;
+    sebeol_init(&s);
+    sebeol_set_mode(&s,CONVERT_KO);
+    timed_esc(&s,1,50,false);
+    timed_esc(&s,100,125,true);
+    timed_esc(&s,1049,1050,true);
+    timed_esc(&s,1050,1070,true); /* 1000 ms from release previously leaked */
+    timed_esc(&s,1071,1090,true);
+    timed_esc(&s,1549,1550,true);
+    timed_esc(&s,1550,1570,false); /* never extend the first window */
+    timed_esc(&s,1571,1572,false); /* started in English */
+    sebeol_init(&s);
+    sebeol_set_mode(&s,CONVERT_KO);
+    timed_esc(&s,1100,1150,false);
+    assert(!event(&s,14,0,true,TYPE_KEY).consume);
+    assert(!event(&s,14,0,false,TYPE_KEY).consume);
+    timed_esc(&s,1200,1220,false);
+    sebeol_set_mode(&s,CONVERT_KO);
+    timed_esc(&s,1250,1300,false);
+    mode_key(&s,NATIVE);
+    mode_key(&s,CONVERT_EN);
+    timed_esc(&s,1350,1370,false);
+    sebeol_set_mode(&s,CONVERT_KO);
+    timed_esc(&s,1400,1450,false);
+    assert(sebeol_process(&s,(sebeol_input){B1_ESC,0,true,TYPE_KEY,1500}).consume);
+    event(&s,0,0,true,CHANGE_HOST);
+    assert(event(&s,B1_ESC,0,false,TYPE_KEY).consume);
+    mode_key(&s,CONVERT_EN);
+    timed_esc(&s,1550,1570,false);
+}
+
 static void tests(void) {
+    language_memory();
+    escape_sync();
+    escape_repeat();
     sebeol_state s;
     sebeol_init(&s);
     for(int i=0;i<256;i++) for(int m=0;m<256;m++){
         sebeol_output a=event(&s,i,m,true,TYPE_KEY), b=event(&s,i,m,false,TYPE_KEY);
         assert(!a.consume && !b.consume && !a.count && !b.count);
     }
+    sebeol_init(&s);
+    assert(!event(&s,B1_CAPS,0,true,TYPE_KEY).consume);
+    assert(!event(&s,B1_CAPS,0,false,TYPE_KEY).consume);
     assert(event(&s,11,0,true,TOGGLE_MODE).consume && s.mode==CONVERT_KO);
     assert(event(&s,11,0,false,TYPE_KEY).consume);
     for(int i=33;i<127;i++){
@@ -53,7 +202,11 @@ static void tests(void) {
         int usage=rand()%256;
         sebeol_output o=event(&s,usage,rand()%4,rand()%2,(rand()%50)?0:rand()%4);
         assert(o.count<=B1_BATCH && !o.error);
-        for(int j=0;j<o.count;j++) assert(o.taps[j].usage>0 && o.taps[j].usage<=57);
+        for(int j=0;j<o.count;j++) {
+            if (o.taps[j].usage==B1_LANG2)
+                assert(usage==B1_ESC && !o.consume && !o.taps[j].shift && s.mode==CONVERT_EN);
+            else assert(o.taps[j].usage>0 && o.taps[j].usage<=57);
+        }
     }
     puts("core OK");
 }

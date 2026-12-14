@@ -16,7 +16,7 @@ def report(profile, slots):
     return blocked
 
 
-def from_dts(path):
+def from_dts(path, probe=False):
     layers = []
     for line in path.read_text().splitlines():
         if "bindings = <" in line and line.count("&") == 82:
@@ -25,17 +25,23 @@ def from_dts(path):
         raise SystemExit("Expected four 82-key 071A layers")
     for index, profile in [(0, "Mac"), (2, "Win")]:
         report(profile, [layers[i][pos] for pos in (48,42) for i in (index,index+1)])
+        if probe:
+            for pos, code in [(39, "kp 0x7002f"), (40, "kp 0x70030")]:
+                if layers[index][pos] != code or layers[index+1][pos] != "trans":
+                    raise SystemExit(f"{profile} LANG test slot {pos} unavailable")
+            print(f"{profile} Fn+[ / Fn+] test slots OK")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Launcher 화면에서 읽은 4개 위치를 입력합니다. 키보드와 통신하지 않습니다.")
+    parser.add_argument("--probe", action="store_true")
     arg = parser.add_mutually_exclusive_group(required=True)
     arg.add_argument("--dts", type=Path)
     arg.add_argument("--launcher", nargs=4, metavar=("H", "FN_H", "CAPS", "FN_CAPS"))
     arg.add_argument("--selftest", action="store_true")
     opts = parser.parse_args()
     if opts.dts:
-        from_dts(opts.dts)
+        from_dts(opts.dts, opts.probe)
     elif opts.launcher:
         report("Launcher", opts.launcher)
     else:
