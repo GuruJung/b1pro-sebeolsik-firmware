@@ -20,6 +20,9 @@ final class ProbeText: UITextView {
 
 @main final class Probe: UIResponder, UIApplicationDelegate, UITextViewDelegate {
     var window: UIWindow?
+    #if IME_EXPERIMENT
+    var experiment: Experiment?
+    #endif
     let field = ProbeText()
     let status = UILabel()
     let history = UITextView()
@@ -44,6 +47,13 @@ final class ProbeText: UITextView {
     var observed = [String]()
     var folder: URL { FileManager.default.urls(for: .documentDirectory, in:.userDomainMask)[0] }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if IME_EXPERIMENT
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("--free-language"), let id = args.last, UUID(uuidString: id) != nil else { return false }
+        experiment = Experiment(session: id)
+        window = experiment?.window
+        return true
+        #else
         if replay {
             let row = "가@#$%^&*()가"
             cases = [("HID replay / L + R", row + row)]
@@ -128,6 +138,7 @@ final class ProbeText: UITextView {
         reset()
         save("ready.json", ["pid":ProcessInfo.processInfo.processIdentifier,"os":UIDevice.current.systemVersion, "languages": UITextInputMode.activeInputModes.compactMap(\.primaryLanguage)])
         return true
+        #endif
     }
     func log(_ text:String) {
         lines.append(String(format:"%.3f  ",ProcessInfo.processInfo.systemUptime) + text)

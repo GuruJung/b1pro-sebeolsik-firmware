@@ -17,6 +17,10 @@ Xcode 27.2 Device Hub에서 B1Pro-IME-iPadOS26을 사용한다. 한국어 두벌
 
 붙여넣기나 직접 텍스트 삽입은 검사로 인정하지 않는다. 한국어 조합 중 UIKit markedTextRange가 비어 있을 수 있어 text 변경 이력도 확인한다. Caps Lock 자동 입력은 언어 고정을 해제한 실험에서 앱에 HID 57이 도달하지 않았고 영문이 유지됐다. Mac 입력기 동기화 설정 및 순정 B1 Pro의 물리 키 경로는 독립적으로 검증하지 못했다.
 
+### Esc와 입력 언어 자동 실험
+
+[전용 IME 실험 절차](ime-experiments.md)를 따른다. 기존 IMEProbe와 다른 앱 컨테이너에 기록한다. 동일한 가상 기기를 사용하므로 다른 앱 실행과 동시에 실험하지 않는다.
+
 ### 좌우 Shift 무인 재생
 
 Mac의 Xcode 27.2, 전용 iPadOS 26.5 기기와 영어 메뉴를 사용하는 Device Hub에서 실행한다. 시뮬레이터 창은 `B1Pro-IME-iPadOS26` 하나만 열고 빌드 환경에 맞는 Docker context를 지정한다. Mac의 손쉬운 사용 및 System Events 자동화 권한이 필요하다. 실행 중에는 다른 창으로 이동하거나 키를 누르지 않는다.
