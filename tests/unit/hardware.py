@@ -34,6 +34,19 @@ class Observations(unittest.TestCase):
         after["checks"]["editing"] = "FAIL"
         self.assertIn("after.checks.editing", validate(self.record, self.image, False))
 
+    def test_old_boot_observations_do_not_certify_new_behavior(self):
+        checks = self.record["after"]["checks"]
+        for name in ("boot_conversion", "startup_lang2", "early_input", "esc_lang2_first",
+                     "target_change", "wake", "reconnect"):
+            checks[name] = "NOT_TESTED"
+            self.assertIn("after.checks." + name, validate(self.record, self.image, False))
+            checks[name] = "PASS"
+        self.record.pop("policy")
+        checks["boot_native"] = checks.pop("boot_conversion")
+        errors = validate(self.record, self.image, False)
+        self.assertIn("policy", errors)
+        self.assertIn("after.checks keys", errors)
+
     def test_stages(self):
         self.assertFalse(validate(self.record, self.image, False))
         self.record.pop("after")

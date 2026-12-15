@@ -25,23 +25,29 @@ sebeol_tap sebeol_key(char ch) {
     return (sebeol_tap){0};
 }
 
-void sebeol_init(sebeol_state *s) { memset(s, 0, sizeof(*s)); }
+void sebeol_init(sebeol_state *s) {
+    memset(s, 0, sizeof(*s));
+    s->mode = CONVERT_EN;
+}
 
 /* Keep ownership until key-up, even when changing modes mid-chord. */
 void sebeol_set_mode(sebeol_state *s, enum sebeol_mode mode) {
     if (mode != NATIVE) s->korean = mode == CONVERT_KO;
     s->mode = mode;
     s->esc_repeat_until = 0;
-    s->sync_on_esc_up = false;
+    s->guard_on_esc_up = false;
     s->phase = B1_EMPTY;
     s->pending = 0;
 }
-void sebeol_reset(sebeol_state *s) {
-    sebeol_set_mode(s, NATIVE);
+static void restart(sebeol_state *s, enum sebeol_mode mode) {
+    sebeol_set_mode(s, mode);
     s->korean = false;
     s->native_caps_down = false;
     s->esc_down = false;
 }
+
+void sebeol_reset(sebeol_state *s) { restart(s, NATIVE); }
+void sebeol_new_target(sebeol_state *s) { restart(s, CONVERT_EN); }
 
 void sebeol_toggle_mode(sebeol_state *s) {
     enum sebeol_mode language = s->korean ? CONVERT_KO : CONVERT_EN;
@@ -111,10 +117,10 @@ sebeol_output sebeol_process(sebeol_state *s, sebeol_input e) {
     sebeol_output o = {0};
     uint8_t *slot = &s->consumed[e.usage/8], bit = 1u << (e.usage%8);
     s->last_input = e.timestamp;
-    if (e.action == CHANGE_HOST) { sebeol_reset(s); return o; }
+    if (e.action == CHANGE_HOST) { sebeol_new_target(s); return o; }
     bool esc = e.action == TYPE_KEY && e.usage == B1_ESC;
     if (e.down && !esc) {
-        s->sync_on_esc_up = false;
+        s->guard_on_esc_up = false;
         s->esc_repeat_until = 0;
     }
     if (*slot & bit) {
@@ -122,20 +128,12 @@ sebeol_output sebeol_process(sebeol_state *s, sebeol_input e) {
         if (!e.down) *slot &= (uint8_t)~bit;
         return o;
     }
-    /* Keep Esc in the original language. The adapter sends the release
-     * through stock HID before emitting the tap returned on key-up. */
+    /* LANG2 precedes the physical Esc. Only the guard waits for release. */
     if (esc) {
         if (!e.down) {
-            bool sync = s->sync_on_esc_up && !e.mods && s->mode != NATIVE;
-            s->esc_down = s->sync_on_esc_up = false;
-            if (sync) {
-                bool from_korean = s->mode == CONVERT_KO;
-                append(&o, (sebeol_tap){B1_LANG2,false});
-                sebeol_set_mode(s, CONVERT_EN);
-                /* Notes may insert the literal escape name during an IME
-                 * switch. Bound the window to the first release only. */
-                if (from_korean) s->esc_repeat_until = (uint64_t)e.timestamp + ESC_REPEAT_GUARD_MS;
-            }
+            if (s->guard_on_esc_up && !e.mods && s->mode == CONVERT_EN)
+                s->esc_repeat_until = (uint64_t)e.timestamp + ESC_REPEAT_GUARD_MS;
+            s->esc_down = s->guard_on_esc_up = false;
             return o;
         }
         if (s->esc_down) return o;
@@ -152,7 +150,10 @@ sebeol_output sebeol_process(sebeol_state *s, sebeol_input e) {
             o.consume = true;
             return o;
         }
-        s->sync_on_esc_up = true;
+        bool from_korean = s->mode == CONVERT_KO;
+        append(&o, (sebeol_tap){B1_LANG2,false});
+        sebeol_set_mode(s, CONVERT_EN);
+        s->guard_on_esc_up = from_korean;
         return o;
     }
     /* Native Caps passes through unchanged. Count one unmodified press,

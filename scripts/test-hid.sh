@@ -21,13 +21,15 @@ in_builder '
  cmp /out/hid/OFF.trace /out/hid/PROBE.trace
  for link in USB BLE; do
     for mode in ON PROBE; do
+       grep -qx "STARTUP USB BLE 24G PASS" "/out/hid/$mode.log"
        grep -qx "ESC_SAFETY $link PASS" "/out/hid/$mode.log"
        grep -qx "TAB_PARITY $link PASS" "/out/hid/$mode.log"
-       grep -qx "ESC_SYNC $link 21 0 41 0 145 0" "/out/hid/$mode.log"
+       grep -qx "ESC_SYNC $link 21 0 145 0 41 0" "/out/hid/$mode.log"
        for trial in ESC_REPEAT ESC_FIVE; do
-          grep -qx "$trial $link 21 0 14 0 41 0 145 0 14 0 9 0" "/out/hid/$mode.log"
+          grep -qx "$trial $link 21 0 14 0 145 0 41 0 14 0 9 0" "/out/hid/$mode.log"
        done
     done
+    grep -qx "PROFILE_RECOVERY PASS" "/out/hid/$mode.log"
     grep -qx "LANG_PROBE $link 39 144 released" /out/hid/PROBE.log
     grep -qx "LANG_PROBE $link 40 145 released" /out/hid/PROBE.log
  done

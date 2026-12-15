@@ -29,14 +29,16 @@ typedef struct {
     /* Last language inferred on this endpoint, retained in Native. */
     bool korean;
     bool native_caps_down;
-    bool esc_down, sync_on_esc_up;
+    bool esc_down, guard_on_esc_up;
     uint8_t consumed[32];
     int64_t last_input;
     uint64_t esc_repeat_until; /* exclusive, milliseconds */
 } sebeol_state;
 
 void sebeol_init(sebeol_state *s);
-void sebeol_reset(sebeol_state *s);
+/* Preserve outstanding consumed key-ups across both transitions. */
+void sebeol_reset(sebeol_state *s); /* Error recovery: Native. */
+void sebeol_new_target(sebeol_state *s); /* New host: conversion English. */
 void sebeol_toggle_mode(sebeol_state *s);
 void sebeol_set_mode(sebeol_state *s, enum sebeol_mode mode);
 sebeol_output sebeol_flush(sebeol_state *s);

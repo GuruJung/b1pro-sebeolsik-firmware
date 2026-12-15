@@ -15,7 +15,8 @@ TEXT = dict(zip(("kf", "kfxkf", "kfkkf", "kfX", "mfskgw", "jd2uf", "jtXuf",
 STOCK = {"rkrrk": "각가", "rkRk": "가까", "rkqt": "값",
          "rkqt+Backspace": "갑", "Caps+r": "r"}
 BEFORE = ("usb_native", "usb_modifiers", "fn", "mac_win", "ipad_bluetooth")
-AFTER = BEFORE + ("boot_native", "fn_h", "caps", "left_shift_space",
+AFTER = BEFORE + ("boot_conversion", "startup_lang2", "early_input", "esc_lang2_first",
+                  "fn_h", "caps", "left_shift_space",
                   "right_shift_space", "hold_shift_space", "fn_caps",
                   "left_shift_digits", "right_shift_digits", "language_roundtrip",
                   "initial_english", "native_caps", "retain_english", "retain_korean",
@@ -31,7 +32,7 @@ def template(image):
     # Keep the Notes observation separate from the firmware editing verdict.
     tab = dict.fromkeys(("notes_direct", "native_parity", "hid_order", "pages_direct"),
                         "NOT_TESTED")
-    return dict(usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
+    return dict(policy="conversion-start-lang2-first", usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
                 ipad_os="", app="Notes", layout="Korean 2-set",
                 before=dict(version="", keymap_sha256="", text=dict.fromkeys(STOCK, ""),
                             checks=dict.fromkeys(BEFORE, "NOT_TESTED")),
@@ -45,7 +46,7 @@ def validate(record, image, preflight):
     errors = []
     if not isinstance(record, dict):
         raise ValueError("expected a JSON object")
-    for key in ("usb", "image_sha256", "app", "layout"):
+    for key in ("policy", "usb", "image_sha256", "app", "layout"):
         if record.get(key) != model[key]:
             errors.append(key)
     if not re.fullmatch(r"26(?:\.\d+)*", str(record.get("ipad_os", ""))):

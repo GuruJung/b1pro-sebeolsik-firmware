@@ -9,7 +9,7 @@ target_include_directories(app PRIVATE ${Z}/include /project/core/include)
 zephyr_linker_sources(RODATA ${Z}/include/linker/zmk-events.ld)
 target_sources(app PRIVATE main.c ${Z}/src/hid.c ${Z}/src/event_manager.c
   ${Z}/src/events/keycode_state_changed.c ${Z}/src/events/position_state_changed.c
-  ${Z}/src/events/endpoint_changed.c)
+  ${Z}/src/events/activity_state_changed.c ${Z}/src/events/endpoint_changed.c)
 if(B1_ROUTER)
   zephyr_link_libraries(-Wl,--wrap=zmk_endpoints_send_report)
   target_compile_definitions(app PRIVATE B1_TEST B1_ROUTER)

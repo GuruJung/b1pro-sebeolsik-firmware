@@ -18,9 +18,15 @@ def report(profile, slots):
 
 def from_dts(path, probe=False):
     layers = []
+    maps = []
     for line in path.read_text().splitlines():
+        if line.strip().startswith("map = <"):
+            maps.append([int(cell, 0) for cell in line.split("<")[1].split(">")[0].split()])
         if "bindings = <" in line and line.count("&") == 82:
             layers.append([x.strip() for x in line.split("&")[1:]])
+    if (len(maps) != 1 or len(maps[0]) != 82 or maps[0][77:] != list(range(0x800, 0x805))
+            or any(cell >= 0x800 for cell in maps[0][:77])):
+        raise SystemExit("Expected 071A switch and charger signals at positions 77..81")
     if len(layers) != 4:
         raise SystemExit("Expected four 82-key 071A layers")
     for index, profile in [(0, "Mac"), (2, "Win")]:
