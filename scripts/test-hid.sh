@@ -24,10 +24,14 @@ in_builder '
        grep -qx "STARTUP USB BLE 24G PASS" "/out/hid/$mode.log"
        grep -qx "ESC_SAFETY $link PASS" "/out/hid/$mode.log"
        grep -qx "TAB_PARITY $link PASS" "/out/hid/$mode.log"
-       grep -qx "ESC_SYNC $link 21 0 145 0 41 0" "/out/hid/$mode.log"
+       grep -qx "ESC_SYNC $link 0:21 0:0 0:145 0:0 1:0 0:0 0:41 0:0" "/out/hid/$mode.log"
+       grep -qx "CTRL CANCEL RETRY AND OWNERSHIP PASS" "/out/hid/$mode.log"
+       grep -q "^CTRL_TIMING $link " "/out/hid/$mode.log"
+       grep -q "^CTRL_TIMING USB-DELAY " "/out/hid/$mode.log"
+       grep -q "^CTRL_TIMING 24G " "/out/hid/$mode.log"
        grep -qx "SETTINGS HOLD STORAGE SCAN PASS" "/out/hid/$mode.log"
        grep -qx "ESC_FIVE $link PASS" "/out/hid/$mode.log"
-       grep -qx "ESC_REPEAT $link 21 0 14 0 145 0 41 0 14 0 9 0" "/out/hid/$mode.log"
+       grep -qx "ESC_REPEAT $link 0:21 0:0 0:14 0:0 0:145 0:0 1:0 0:0 0:41 0:0 0:14 0:0 0:9 0:0" "/out/hid/$mode.log"
     done
     grep -qx "PROFILE_RECOVERY PASS" "/out/hid/$mode.log"
     grep -qx "LANG_PROBE $link 39 144 released" /out/hid/PROBE.log

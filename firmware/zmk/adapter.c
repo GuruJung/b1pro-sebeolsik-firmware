@@ -26,11 +26,15 @@ static uint8_t fn_owned;
 static int64_t esc_at = -1, sync_up_at = -1;
 static bool forwarding_esc;
 static bool sync_held;
+static bool ctrl_owned;
+static bool usb_release_on_resume;
+BUILD_ASSERT(HID_USAGE_KEY_KEYBOARD_LEFTCONTROL == 0xe0);
 BUILD_ASSERT(B1_LANG2 == HID_USAGE_KEY_KEYBOARD_LANG2);
 static int target = -1;
 static bool generated_ble;
 static int64_t deadline;
 static uint8_t retries;
+static atomic_val_t retry_ble_epoch;
 static void retry_release(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(recovery, retry_release);
 /* One bit per layer pair and shortcut. Kept in RAM for debug probes. */
@@ -72,19 +76,24 @@ static atomic_val_t alarm_ble_epoch;
 static void complete(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(timer_work, complete);
 
-static void disarm(void) {
-    alarm_state.phase = B1_IDLE;
-    atomic_clear(&blocked);
-    k_work_cancel_delayable(&timer_work);
+static void disarm(void);
+
+static void arm_phase(enum b1_phase phase) {
+    int64_t now=k_uptime_get();
+    alarm_state.phase=phase;
+    alarm_state.due=b1_deadline(phase,now);
+    int64_t delay=alarm_state.due-now;
+    /* Do not round a 30/50 ms stage up to the dongle polling interval. */
+    if (target==ZMK_TRANSPORT_24G && b1_blocking(phase)) delay=MIN(delay,POLL_MS);
+    k_work_reschedule(&timer_work,K_MSEC(delay));
 }
 
 static void schedule_phase(enum b1_phase phase) {
-    alarm_ble_epoch = atomic_get(&ble_epoch);
-    alarm_state = (b1_alarm){phase, target, generation, k_uptime_get() + B1_SECOND};
-    atomic_set(&blocked, b1_blocking(phase));
-    /* The dongle provides a readiness flag but no link-down event. */
-    k_work_reschedule(&timer_work, K_MSEC(target == ZMK_TRANSPORT_24G &&
-                      b1_blocking(phase) ? POLL_MS : B1_SECOND));
+    alarm_ble_epoch=atomic_get(&ble_epoch);
+    alarm_state.target=target;
+    alarm_state.generation=generation;
+    atomic_set(&blocked,b1_blocking(phase));
+    arm_phase(phase);
 }
 
 /* A disconnect can occur without an endpoint change (same BLE slot).
@@ -98,10 +107,10 @@ static void ble_disconnected(int index) {
 static void startup(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(start_work, startup);
 
-#ifndef B1_TEST
-#include <zephyr/bluetooth/gatt.h>
 #include <zmk/usb.h>
 #include <zmk/events/usb_conn_state_changed.h>
+#ifndef B1_TEST
+#include <zephyr/bluetooth/gatt.h>
 
 extern bool zmk_24g_is_connected(void);
 extern struct bt_conn *destination_connection(void);
@@ -152,17 +161,22 @@ static void cancel_start(void) {
     k_work_cancel_delayable(&start_work);
 }
 
+static void purge_generated(void) {
+    if (generated_ble && k_msgq_num_used_get(&zmk_hog_keyboard_msgq))
+        k_msgq_purge(&zmk_hog_keyboard_msgq);
+    generated_ble = false;
+}
+
 static void clear_outgoing(void) {
     cancel_start();
-    generation++;
+    purge_generated();
     disarm();
+    usb_release_on_resume=false;
+    generation++;
     prefix = false;
     k_work_cancel_delayable(&pending);
     retries=0;
     k_work_cancel_delayable(&recovery);
-    if (generated_ble && k_msgq_num_used_get(&zmk_hog_keyboard_msgq))
-        k_msgq_purge(&zmk_hog_keyboard_msgq);
-    generated_ble = false;
     esc_at = -1;
     forwarding_esc = false;
     /* Discard pending text while preserving language, mode and owned ups. */
@@ -241,7 +255,12 @@ void b1_test_expire(void) {
 }
 #endif
 
+static bool queue_space(unsigned count) {
+    return target < BLE_BASE || k_msgq_num_free_get(&zmk_hog_keyboard_msgq)>=count;
+}
+
 static int resend_current(void) {
+    if (!queue_space(1)) return -EAGAIN;
     return transport_send(zmk_hid_get_keyboard_report(),CONFIG_ZMK_HID_KEYBOARD_REPORT_SIZE+3);
 }
 
@@ -249,7 +268,11 @@ static void retry_release(struct k_work *work) {
     ARG_UNUSED(work);
     k_mutex_lock(&lock,K_FOREVER);
     if (target!=destination()) refresh_target();
-    else if (retries) {
+    else if (target>=BLE_BASE && retry_ble_epoch!=atomic_get(&ble_epoch)) retries=0;
+    else if (retries && target==ZMK_TRANSPORT_USB && !zmk_usb_is_hid_ready()) {
+        usb_release_on_resume=zmk_usb_get_status()==USB_DC_SUSPEND;
+        retries=0;
+    } else if (retries) {
         --retries;
         if (!resend_current()) retries=0;
         else if (retries) k_work_reschedule(&recovery,K_MSEC(50));
@@ -258,10 +281,70 @@ static void retry_release(struct k_work *work) {
 }
 
 static void recover_release(void) {
+    retry_ble_epoch=atomic_get(&ble_epoch);
     if (resend_current()) {
         retries=3;
         k_work_reschedule(&recovery,K_MSEC(25));
     }
+}
+
+static bool same_alarm_target(void) {
+    return alarm_state.target==target && target==destination() &&
+           alarm_state.generation==generation &&
+           (target<BLE_BASE || alarm_ble_epoch==atomic_get(&ble_epoch));
+}
+
+/* The fork counts each modifier owner. A return of 1 means the report
+ * changed, 0 means a shared/masked modifier and a negative value is an error. */
+static bool press_ctrl(void) {
+    if (!queue_space(2) || !same_alarm_target()) return false;
+    int changed=zmk_hid_keyboard_press(HID_USAGE_KEY_KEYBOARD_LEFTCONTROL);
+    ctrl_owned=changed>=0;
+    if (changed!=1 || !same_alarm_target()) return false;
+    if (target>=BLE_BASE) generated_ble=true;
+    return zmk_endpoints_send_report(HID_USAGE_KEY)==0;
+}
+
+static bool release_ctrl(void) {
+    if (!ctrl_owned) return false;
+    ctrl_owned=false;
+    int changed=zmk_hid_keyboard_release(HID_USAGE_KEY_KEYBOARD_LEFTCONTROL);
+    if (!same_alarm_target()) return false;
+    if (!link_ready()) {
+        if (target==ZMK_TRANSPORT_USB && zmk_usb_get_status()==USB_DC_SUSPEND)
+            usb_release_on_resume=true;
+        return false;
+    }
+    if (changed!=1 || !same_alarm_target()) return false;
+    if (target>=BLE_BASE) generated_ble=true;
+    if (queue_space(1) && !zmk_endpoints_send_report(HID_USAGE_KEY)) return true;
+    if (same_alarm_target()) {
+        recover_release();
+        sebeol_reset(&state);
+    }
+    return false;
+}
+
+/* Sleep can precede the BLE disconnect callback. Do not leave the HOG
+ * queue holding Ctrl-down for replay after our timer has been canceled. */
+static void disarm(void) {
+    if (target>=BLE_BASE && b1_blocking(alarm_state.phase) && generated_ble &&
+        (!same_alarm_target() || !link_ready())) purge_generated();
+    if (ctrl_owned) release_ctrl();
+    alarm_state.phase=B1_IDLE;
+    atomic_clear(&blocked);
+    k_work_cancel_delayable(&timer_work);
+}
+
+/* The fork clears the keyboard report before notifying us of an endpoint
+ * change. Release on the outgoing endpoint while it is still addressable. */
+void __real_zmk_hid_keyboard_clear(void);
+void __wrap_zmk_hid_keyboard_clear(void) {
+    k_mutex_lock(&lock,K_FOREVER);
+    if (ctrl_owned) purge_generated();
+    disarm();
+    __real_zmk_hid_keyboard_clear();
+    k_mutex_unlock(&lock);
 }
 
 /* The stock HID listener discards the endpoint result. Observe only the
@@ -628,8 +711,7 @@ static void complete(struct k_work *work) {
     refresh_target();
     b1_alarm a=alarm_state;
     if (a.phase==B1_IDLE) goto done;
-    if (a.target!=destination() || a.generation!=generation ||
-        (target>=BLE_BASE && alarm_ble_epoch!=atomic_get(&ble_epoch))) {
+    if (!same_alarm_target()) {
         disarm();
         goto done;
     }
@@ -644,10 +726,36 @@ static void complete(struct k_work *work) {
         goto done;
     }
     if (b1_blocking(a.phase)) {
-        uint8_t usage=a.phase==B1_WAIT_ESC ? B1_ESC : B1_LANG2;
-        if (state.mode==CONVERT_EN && link_ready() &&
-            !send_taps((sebeol_output){.taps={{usage,false}},.count=1}))
-            sebeol_reset(&state);
+        if (state.mode!=CONVERT_EN || !link_ready() || !same_alarm_target()) {
+            disarm();
+            goto done;
+        }
+        /* Keep the original epoch, generation and scan gate across phases. */
+        bool ok=false;
+        switch (a.phase) {
+        case B1_WAIT_CTRL_DOWN:
+            ok=!held_input() && press_ctrl();
+            if (ok && same_alarm_target()) {
+                arm_phase(B1_WAIT_CTRL_UP);
+                goto done;
+            }
+            break;
+        case B1_WAIT_CTRL_UP:
+            ok=release_ctrl();
+            if (ok && same_alarm_target()) {
+                arm_phase(B1_WAIT_ESC);
+                goto done;
+            }
+            break;
+        case B1_WAIT_ESC:
+            ok=!held_input() && send_taps((sebeol_output){.taps={{B1_ESC,false}},.count=1});
+            break;
+        case B1_WAIT_LANG:
+            ok=send_taps((sebeol_output){.taps={{B1_LANG2,false}},.count=1});
+            break;
+        default: break;
+        }
+        if (!ok) sebeol_reset(&state);
         disarm();
     } else {
         disarm();
@@ -661,28 +769,39 @@ done:
 
 #ifdef B1_TEST
 enum b1_phase b1_test_phase(void) { return alarm_state.phase; }
-void b1_test_finish(void) {
+void b1_test_step(void) {
     k_mutex_lock(&lock,K_FOREVER);
     alarm_state.due=k_uptime_get();
     complete(NULL);
     k_mutex_unlock(&lock);
+}
+void b1_test_finish(void) {
+    for (int i=0;i<3 && alarm_state.phase!=B1_IDLE;i++) b1_test_step();
 }
 #endif
 
 static int handle(const zmk_event_t *eh) {
     refresh_target();
     if (as_zmk_endpoint_changed(eh)) return ZMK_EV_EVENT_BUBBLE;
-#ifndef B1_TEST
     if (as_zmk_usb_conn_state_changed(eh)) {
-        if (target == ZMK_TRANSPORT_USB && !zmk_usb_is_hid_ready()) {
+        if (target!=ZMK_TRANSPORT_USB) return ZMK_EV_EVENT_BUBBLE;
+        enum usb_dc_status_code status=zmk_usb_get_status();
+        if (!zmk_usb_is_hid_ready()) {
             disarm();
-            prefix = false;
+            prefix=false;
+            if (status==USB_DC_SUSPEND && retries) usb_release_on_resume=true;
+            retries=0;
+            k_work_cancel_delayable(&recovery);
         }
-        if (start_until && target == ZMK_TRANSPORT_USB)
-            k_work_reschedule(&start_work, K_MSEC(20));
+        /* A suspended host retains modifier state. Send the current state
+         * once on resume, never to a freshly enumerated USB device. */
+        if (status!=USB_DC_SUSPEND && usb_release_on_resume) {
+            usb_release_on_resume=false;
+            if (status==USB_DC_RESUME) recover_release();
+        }
+        if (start_until) k_work_reschedule(&start_work, K_MSEC(20));
         return ZMK_EV_EVENT_BUBBLE;
     }
-#endif
     const struct zmk_activity_state_changed *activity = as_zmk_activity_state_changed(eh);
     if (activity) {
         if (activity->state == ZMK_ACTIVITY_SLEEP) {
@@ -708,7 +827,7 @@ static int handle(const zmk_event_t *eh) {
             sync_up_at = -1;
             if (!pos->state && sync_held) {
                 /* Only this physical binding owns the release. Other keys
-                 * mapped to Esc must work once the one-second wait ends. */
+                 * mapped to Esc must work once the synchronization ends. */
                 sync_held=false;
                 sync_up_at=pos->timestamp;
             }
@@ -755,6 +874,10 @@ static int handle(const zmk_event_t *eh) {
     }
     const struct zmk_keycode_state_changed *ev=as_zmk_keycode_state_changed(eh);
     if (!ev) return ZMK_EV_EVENT_BUBBLE;
+    /* A Launcher macro scheduled before the scan gate closed can emit a
+     * keycode without a new position. Never turn it into a Ctrl chord. */
+    if (ev->state && b1_blocking(alarm_state.phase) && alarm_state.phase!=B1_WAIT_LANG)
+        disarm();
     if (ev->usage_page!=HID_USAGE_KEY || ev->keycode>255) {
         if (ev->state && !send_taps(sebeol_flush(&state))) sebeol_reset(&state);
         return ZMK_EV_EVENT_BUBBLE;
@@ -785,7 +908,7 @@ static int handle(const zmk_event_t *eh) {
             }
             if (sent) {
                 sync_held = true;
-                schedule_phase(B1_WAIT_ESC);
+                schedule_phase(B1_WAIT_CTRL_DOWN);
                 alarm_ble_epoch = epoch;
                 return ZMK_EV_EVENT_HANDLED;
             }
@@ -831,9 +954,7 @@ static int route(const zmk_event_t *eh) {
 ZMK_LISTENER(b1,route);
 ZMK_SUBSCRIPTION(b1,zmk_keycode_state_changed);
 ZMK_SUBSCRIPTION(b1,zmk_endpoint_changed);
-#ifndef B1_TEST
 ZMK_SUBSCRIPTION(b1,zmk_usb_conn_state_changed);
-#endif
 ZMK_SUBSCRIPTION(b1,zmk_activity_state_changed);
 ZMK_SUBSCRIPTION(b1,zmk_position_state_changed);
 

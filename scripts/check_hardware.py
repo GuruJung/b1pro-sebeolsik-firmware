@@ -22,7 +22,7 @@ AFTER = BEFORE + ("boot_conversion", "startup_lang2", "early_input", "esc_lang2_
                   "right_shift_space", "hold_shift_space", "fn_caps",
                   "left_shift_digits", "right_shift_digits", "language_roundtrip",
                   "initial_english", "native_caps", "retain_english", "retain_korean",
-                  "esc_sync", "esc_repeat", "esc_shortcuts", "esc_native",
+                  "esc_sync", "esc_english", "ctrl_release", "esc_repeat", "esc_shortcuts", "esc_native",
                   "shortcuts", "mixed", "fast", "slow", "timeout_400ms",
                   "editing", "reconnect", "wake", "target_change", "led_battery")
 OPTIONAL = ("other_bt_profiles", "dongle", "nkro_physical", "restore")
@@ -34,7 +34,7 @@ def template(image):
     # Keep the Notes observation separate from the firmware editing verdict.
     tab = dict.fromkeys(("notes_direct", "native_parity", "hid_order", "pages_direct"),
                         "NOT_TESTED")
-    return dict(policy="configurable-esc-sync", usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
+    return dict(policy="esc-left-ctrl-sync", usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
                 ipad_os="", app="Notes", layout="Korean 2-set",
                 before=dict(version="", keymap_sha256="", text=dict.fromkeys(STOCK, ""),
                             checks=dict.fromkeys(BEFORE, "NOT_TESTED")),

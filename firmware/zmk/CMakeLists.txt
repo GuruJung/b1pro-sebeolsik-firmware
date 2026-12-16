@@ -34,5 +34,6 @@ if(CONFIG_B1_SEBEOL)
   endfunction()
   cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL b1_listener)
   zephyr_link_libraries(-Wl,--wrap=zmk_ble_prof_select -Wl,--wrap=zmk_ble_prof_pair_start
-                        -Wl,--wrap=zmk_endpoints_send_report -Wl,--wrap=zmk_factory_recover)
+                        -Wl,--wrap=zmk_endpoints_send_report -Wl,--wrap=zmk_factory_recover
+                        -Wl,--wrap=zmk_hid_keyboard_clear)
 endif()

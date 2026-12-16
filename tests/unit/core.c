@@ -96,10 +96,18 @@ static void tests(void) {
         assert(o.count==(mode==NATIVE?0:mode==CONVERT_KO?2:1));
         if (o.count) assert(o.taps[o.count-1].usage==B1_LANG2 && t.mode==CONVERT_EN);
     }
+    const int delays[] = {
+        [B1_HOLD_ESC]=1000, [B1_HOLD_L]=1000, [B1_WAIT_LANG]=1000,
+        [B1_WAIT_CTRL_DOWN]=50, [B1_WAIT_CTRL_UP]=30, [B1_WAIT_ESC]=50
+    };
     for (int phase=B1_HOLD_ESC;phase<=B1_WAIT_LANG;phase++) {
-        b1_alarm a={phase,11,2,40+B1_SECOND};
-        assert(!b1_due(a,11,2,1039) && b1_due(a,11,2,1040));
-        assert(!b1_due(a,12,2,1040) && !b1_due(a,11,3,1040));
+        int64_t start=phase==B1_WAIT_CTRL_UP ? 50 : phase==B1_WAIT_ESC ? 80 : 0;
+        int64_t due=start+delays[phase];
+        b1_alarm a={phase,11,2,b1_deadline(phase,start)};
+        assert(!b1_due(a,11,2,due-1) && b1_due(a,11,2,due));
+        assert(!b1_due(a,12,2,due) && !b1_due(a,11,3,due));
+        assert(b1_blocking(phase)==(phase!=B1_HOLD_ESC && phase!=B1_HOLD_L));
+        assert(b1_deadline(phase,start+87)==due+87);
     }
     for (int value=0;value<4;value++) {
         uint8_t r[3]; b1_encode(value,r);
