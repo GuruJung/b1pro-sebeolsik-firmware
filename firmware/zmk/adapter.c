@@ -12,6 +12,7 @@
 #include <zmk/endpoints.h>
 #include <dt-bindings/zmk/hid_usage_pages.h>
 #include "sebeol.h"
+#include "b1_controls.h"
 
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
@@ -22,8 +23,9 @@ static sebeol_state state;
 static bool enabled;
 static uint8_t fn_owned;
 /* KEY_PRESS propagates the position timestamp to its keycode event. */
-static int64_t esc_at = -1;
+static int64_t esc_at = -1, sync_up_at = -1;
 static bool forwarding_esc;
+static bool sync_held;
 BUILD_ASSERT(B1_LANG2 == HID_USAGE_KEY_KEYBOARD_LANG2);
 static int target = -1;
 static bool generated_ble;
@@ -59,6 +61,40 @@ static atomic_t presses;
 static atomic_val_t start_presses;
 static int64_t start_until;
 static bool skip_start;
+static uint8_t options;
+static uint32_t generation;
+static b1_alarm alarm_state;
+static bool prefix;
+static enum b1_phase setting_latched;
+static atomic_t blocked;
+static atomic_t ble_epoch;
+static atomic_val_t alarm_ble_epoch;
+static void complete(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(timer_work, complete);
+
+static void disarm(void) {
+    alarm_state.phase = B1_IDLE;
+    atomic_clear(&blocked);
+    k_work_cancel_delayable(&timer_work);
+}
+
+static void schedule_phase(enum b1_phase phase) {
+    alarm_ble_epoch = atomic_get(&ble_epoch);
+    alarm_state = (b1_alarm){phase, target, generation, k_uptime_get() + B1_SECOND};
+    atomic_set(&blocked, b1_blocking(phase));
+    /* The dongle provides a readiness flag but no link-down event. */
+    k_work_reschedule(&timer_work, K_MSEC(target == ZMK_TRANSPORT_24G &&
+                      b1_blocking(phase) ? POLL_MS : B1_SECOND));
+}
+
+/* A disconnect can occur without an endpoint change (same BLE slot).
+ * The callback cannot lock the input router. Wake the worker to recheck. */
+static void ble_disconnected(int index) {
+    atomic_inc(&ble_epoch);
+    atomic_cas(&retiring_index,index,-1);
+    k_work_reschedule(&timer_work,K_NO_WAIT);
+}
+
 static void startup(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(start_work, startup);
 
@@ -74,7 +110,7 @@ extern uint8_t sec_ready;
 
 static void disconnected(struct bt_conn *conn, uint8_t reason) {
     ARG_UNUSED(reason);
-    atomic_cas(&retiring_index, bt_conn_index(conn), -1);
+    ble_disconnected(bt_conn_index(conn));
 }
 BT_CONN_CB_DEFINE(b1_connection) = { .disconnected = disconnected };
 
@@ -118,6 +154,9 @@ static void cancel_start(void) {
 
 static void clear_outgoing(void) {
     cancel_start();
+    generation++;
+    disarm();
+    prefix = false;
     k_work_cancel_delayable(&pending);
     retries=0;
     k_work_cancel_delayable(&recovery);
@@ -128,7 +167,6 @@ static void clear_outgoing(void) {
     forwarding_esc = false;
     /* Discard pending text while preserving language, mode and owned ups. */
     sebeol_set_mode(&state, state.mode);
-    state.esc_down = false;
 }
 
 static void arm_start(void) {
@@ -162,7 +200,7 @@ static void refresh_target(void) {
     if (!switching && next == last_target) return;
     last_target = next;
     sebeol_new_target(&state);
-    if (!suppress) {
+    if (!suppress && (options & B1_AUTO)) {
         arm_start();
         if (switching) start_until = original_limit;
     }
@@ -195,7 +233,7 @@ int __wrap_zmk_ble_prof_pair_start(uint8_t index) {
 }
 #else
 void b1_test_switch(uint8_t index, bool pair) { switching(index,pair); }
-void b1_test_disconnect(int index) { atomic_cas(&retiring_index, index, -1); }
+void b1_test_disconnect(int index) { ble_disconnected(index); }
 void b1_test_expire(void) {
     k_mutex_lock(&lock, K_FOREVER);
     start_until = k_uptime_get();
@@ -306,7 +344,7 @@ static bool scan_pending(void) {
 }
 
 static bool quiet(void) {
-    if (scan_pending() || fn_owned || state.native_caps_down || state.esc_down || consumer_held() ||
+    if (scan_pending() || fn_owned || state.native_caps_down || consumer_held() ||
         (zmk_keymap_highest_layer_active() & 1) || adapative_nkro.kb_keys_count ||
         adapative_nkro.nkro_bits_count || zmk_hid_get_keyboard_report()->body.modifiers)
         return false;
@@ -329,7 +367,7 @@ static void check_start(void) {
         cancel_start();
         return;
     }
-    if (requested >= 0 || !quiet() || !link_ready() || scan_pending() ||
+    if (requested >= 0 || sync_held || !quiet() || !link_ready() || scan_pending() ||
         (target >= BLE_BASE && k_msgq_num_free_get(&zmk_hog_keyboard_msgq) < 4)) {
         k_work_reschedule(&start_work, K_MSEC(POLL_MS));
         return;
@@ -338,8 +376,7 @@ static void check_start(void) {
      * once before the first report, after checking input during readiness. */
     cancel_start();
     if (target != destination() || start_presses != atomic_get(&presses)) return;
-    if (!send_taps((sebeol_output){.taps={{B1_LANG2,false}},.count=1}))
-        sebeol_reset(&state);
+    if (options & B1_AUTO) schedule_phase(B1_WAIT_LANG);
 }
 
 static void startup(struct k_work *work) {
@@ -392,11 +429,255 @@ static bool is_press(const zmk_event_t *eh) {
     return (pos && pos->state && !board_signal(pos)) || (ev && ev->state);
 }
 
+/* NVS access runs in the delayed work handler, never the scan callback. */
+#ifndef B1_TEST
+#include <zephyr/settings/settings.h>
+#define B1_RECORD "b1sebeol/options"
+void b1_feedback(enum b1_color color);
+
+static int load_options(const char *key, size_t len, settings_read_cb read_value,
+                        void *arg, void *dest) {
+    uint8_t record[3];
+    if ((!key || !*key) && len==sizeof(record)) {
+        int size=read_value(arg,record,len);
+        *(uint8_t *)dest=b1_decode(record,size);
+    }
+    return 0;
+}
+
+static uint8_t b1_load(void) {
+    uint8_t value=0;
+    if (settings_subsys_init() ||
+        settings_load_subtree_direct(B1_RECORD,load_options,&value)) return 0;
+    return value;
+}
+
+static int persist(const uint8_t *record) {
+    return settings_save_one(B1_RECORD,record,3);
+}
+
+static int erase_options(void) { return settings_delete(B1_RECORD); }
+#else
+extern int erase_options(void);
+extern void b1_feedback(enum b1_color color);
+extern int persist(const uint8_t *record);
+extern uint8_t b1_load(void);
+#endif
+
+void __real_zmk_factory_recover(void);
+static bool resetting;
+void __wrap_zmk_factory_recover(void) {
+    k_mutex_lock(&lock,K_FOREVER);
+    resetting=true;
+    cancel_start();
+    disarm();
+    options=0;
+    k_mutex_unlock(&lock);
+
+    /* A failed deletion can leave a valid record. Try an explicit OFF
+     * record, then retry deletion after vendor cleanup frees NVS space.
+     * Always preserve the manufacturer's own recovery path. */
+    int err=erase_options();
+    if (err) {
+        uint8_t record[3];
+        b1_encode(0,record);
+        err=persist(record);
+    }
+    __real_zmk_factory_recover();
+    if (err && erase_options())
+        printk("B1: cannot clear saved settings during factory recovery\n");
+}
+
+#ifdef B1_TEST
+uint8_t b1_test_options(void) { return options; }
+void b1_test_reload(void) { resetting=false; options=b1_load(); }
+#endif
+
+static void b1_toggle(uint8_t bit) {
+    if (resetting) return;
+    uint8_t value=options^bit;
+    uint8_t record[3];
+    b1_encode(value,record);
+    if (persist(record)) {
+        b1_feedback(B1_BLUE);
+        return;
+    }
+    options=value;
+    b1_feedback((options & bit) ? B1_GREEN : B1_RED);
+}
+
+/* Filter at scan time as well as dispatch. A burst queued immediately
+ * before expiry must not be replayed to the user when the worker wakes. */
+static ATOMIC_DEFINE(scan_mask, 8*18);
+bool b1_scan_drop(uint32_t row, uint32_t col, bool down) {
+    if (row >= 8 || col >= 18) return false;
+    unsigned key=row*18+col;
+    if (!down) return atomic_test_and_clear_bit(scan_mask,key);
+    if (atomic_get(&blocked)) atomic_set_bit(scan_mask,key);
+    return atomic_test_bit(scan_mask,key);
+}
+
+static bool original_binding(uint8_t layer, uint8_t pos, uint8_t usage) {
+    if (layer > 3) return false;
+    struct zmk_behavior_binding *base=get_zmk_keymap(layer & ~1, pos);
+    if (!base || !base->behavior_dev || strcmp(base->behavior_dev,"KEY_PRESS") ||
+        base->param1 != ZMK_HID_USAGE(HID_USAGE_KEY,usage)) return false;
+    if (!(layer & 1)) return true;
+    struct zmk_behavior_binding *fn=get_zmk_keymap(layer,pos);
+    return fn && fn->behavior_dev && !strcmp(fn->behavior_dev,"TRANS");
+}
+
+enum { POS_ESC=0, POS_E=31, POS_L=51, POS_FN=72, KEY_COUNT=77 };
+static bool swallowed[KEY_COUNT], held[KEY_COUNT];
+static uint8_t prefix_layer;
+
+static bool held_input(void) {
+    if (fn_owned || consumer_held() || adapative_nkro.kb_keys_count ||
+        adapative_nkro.nkro_bits_count || zmk_hid_get_keyboard_report()->body.modifiers ||
+        zmk_hid_get_explicit_mods()) return true;
+    for (size_t i=0; i<sizeof(state.consumed); i++)
+        if (state.consumed[i]) return true;
+    for (int i=1;i<KEY_COUNT;i++)
+        if (i!=POS_FN && held[i]) return true;
+    return false;
+}
+
+static bool original_fn(uint8_t layer) {
+    if (layer!=1 && layer!=3) return false;
+    struct zmk_behavior_binding *fn=get_zmk_keymap(layer-1,POS_FN);
+    return held[POS_FN] && fn && fn->behavior_dev && !strcmp(fn->behavior_dev,"MO") &&
+           fn->param1==layer;
+}
+
+static bool setting_available(enum b1_phase phase) {
+    if (state.mode==NATIVE || (prefix_layer != zmk_keymap_highest_layer_active()) ||
+        !original_fn(prefix_layer) || !original_binding(prefix_layer,POS_E,8)) return false;
+    return phase==B1_HOLD_L ? original_binding(prefix_layer,POS_L,15)
+                             : original_binding(prefix_layer,POS_ESC,B1_ESC);
+}
+
+/* Called before vendor hold-tap, combo and keymap handling. Returning
+ * true owns both edges, even when Fn is released first. */
+static bool intercept(unsigned pos, bool down) {
+    if (swallowed[pos]) {
+        if (!down) {
+            swallowed[pos]=false;
+            if (!swallowed[POS_E] && !swallowed[POS_ESC] && !swallowed[POS_L])
+                setting_latched=B1_IDLE;
+        }
+        if (!down && (pos==POS_E || pos==POS_L || pos==POS_ESC)) {
+            prefix=false;
+            if (!b1_blocking(alarm_state.phase)) disarm();
+        }
+        return true;
+    }
+    if (!down) {
+        held[pos]=false;
+        if (pos==POS_FN) {
+            prefix=false;
+            if (!b1_blocking(alarm_state.phase)) disarm();
+        }
+        return false;
+    }
+    if (b1_blocking(alarm_state.phase)) return swallowed[pos]=true;
+    if (requested >= 0 || target == ZMK_TRANSPORT_NONE) skip_start=true;
+    if (requested < 0) cancel_start();
+    if (alarm_state.phase!=B1_IDLE) disarm();
+    /* A partially released setting chord must not retrigger as Fn+Esc. */
+    if (setting_latched && state.mode!=NATIVE && original_fn(prefix_layer) &&
+        prefix_layer==zmk_keymap_highest_layer_active() && !held_input() &&
+        ((pos==POS_E && original_binding(prefix_layer,POS_E,8)) ||
+         (pos==POS_ESC && setting_latched==B1_HOLD_ESC && setting_available(B1_HOLD_ESC)) ||
+         (pos==POS_L && setting_latched==B1_HOLD_L && setting_available(B1_HOLD_L))))
+        return swallowed[pos]=true;
+    if (prefix) {
+        prefix=false;
+        enum b1_phase phase=pos==POS_L ? B1_HOLD_L : B1_HOLD_ESC;
+        if ((pos==POS_ESC || pos==POS_L) && setting_available(phase) && !held_input()) {
+            setting_latched=phase;
+            schedule_phase(phase);
+            return swallowed[pos]=true;
+        }
+    }
+    if (pos==POS_E && held[POS_FN] && !held[POS_ESC] && !swallowed[POS_L] &&
+        !swallowed[POS_ESC] && requested<0 && !held_input()) {
+        prefix_layer=zmk_keymap_highest_layer_active();
+        if (setting_available(B1_HOLD_ESC) || setting_available(B1_HOLD_L)) {
+            if (send_taps(sebeol_flush(&state))) prefix=true;
+            else sebeol_reset(&state);
+            return swallowed[pos]=true;
+        }
+    }
+    held[pos]=true;
+    return false;
+}
+
+bool b1_position_drop(int pos, bool down) {
+    if (!enabled || pos<0 || pos>=KEY_COUNT) return false;
+    if (down) atomic_inc(&presses);
+    k_mutex_lock(&lock,K_FOREVER);
+    refresh_target();
+    bool drop=intercept(pos,down);
+    k_mutex_unlock(&lock);
+    return drop;
+}
+
+static void complete(struct k_work *work) {
+    ARG_UNUSED(work);
+    k_mutex_lock(&lock,K_FOREVER);
+    refresh_target();
+    b1_alarm a=alarm_state;
+    if (a.phase==B1_IDLE) goto done;
+    if (a.target!=destination() || a.generation!=generation ||
+        (target>=BLE_BASE && alarm_ble_epoch!=atomic_get(&ble_epoch))) {
+        disarm();
+        goto done;
+    }
+    int64_t now=k_uptime_get();
+    if (!b1_due(a,target,generation,now)) {
+        int64_t delay=a.due-now;
+        if (target==ZMK_TRANSPORT_24G && b1_blocking(a.phase)) {
+            if (!link_ready()) { disarm(); goto done; }
+            delay=MIN(delay,POLL_MS);
+        }
+        k_work_reschedule(&timer_work,K_MSEC(delay));
+        goto done;
+    }
+    if (b1_blocking(a.phase)) {
+        uint8_t usage=a.phase==B1_WAIT_ESC ? B1_ESC : B1_LANG2;
+        if (state.mode==CONVERT_EN && link_ready() &&
+            !send_taps((sebeol_output){.taps={{usage,false}},.count=1}))
+            sebeol_reset(&state);
+        disarm();
+    } else {
+        disarm();
+        if (setting_available(a.phase) && held[POS_FN] && swallowed[POS_E] &&
+            swallowed[a.phase==B1_HOLD_L ? POS_L : POS_ESC] && !held_input())
+            b1_toggle(a.phase==B1_HOLD_L ? B1_AUTO : B1_PLAIN_SYNC);
+    }
+done:
+    k_mutex_unlock(&lock);
+}
+
+#ifdef B1_TEST
+enum b1_phase b1_test_phase(void) { return alarm_state.phase; }
+void b1_test_finish(void) {
+    k_mutex_lock(&lock,K_FOREVER);
+    alarm_state.due=k_uptime_get();
+    complete(NULL);
+    k_mutex_unlock(&lock);
+}
+#endif
+
 static int handle(const zmk_event_t *eh) {
     refresh_target();
     if (as_zmk_endpoint_changed(eh)) return ZMK_EV_EVENT_BUBBLE;
 #ifndef B1_TEST
     if (as_zmk_usb_conn_state_changed(eh)) {
+        if (target == ZMK_TRANSPORT_USB && !zmk_usb_is_hid_ready()) {
+            disarm();
+            prefix = false;
+        }
         if (start_until && target == ZMK_TRANSPORT_USB)
             k_work_reschedule(&start_work, K_MSEC(20));
         return ZMK_EV_EVENT_BUBBLE;
@@ -406,6 +687,8 @@ static int handle(const zmk_event_t *eh) {
     if (activity) {
         if (activity->state == ZMK_ACTIVITY_SLEEP) {
             cancel_start();
+            disarm();
+            prefix = false;
             requested = -1;
         }
         return ZMK_EV_EVENT_BUBBLE;
@@ -420,21 +703,20 @@ static int handle(const zmk_event_t *eh) {
     const struct zmk_position_state_changed *pos=as_zmk_position_state_changed(eh);
     if (pos) {
         if (board_signal(pos)) return ZMK_EV_EVENT_BUBBLE;
-        /* Fn and layer bindings need not emit a keycode. */
-        if (pos->state && pos->position != 0) {
-            state.guard_on_esc_up = false;
-            state.esc_repeat_until = 0;
-        }
-        if (pos->position == 0) {
+        if (pos->position == POS_ESC) {
             esc_at = -1;
-            uint8_t layer = zmk_keymap_highest_layer_active();
-            if (pos->state && state.mode != NATIVE && (layer == 0 || layer == 2)) {
-                struct zmk_behavior_binding *binding = get_zmk_keymap(layer,0);
-                if (binding && binding->behavior_dev &&
-                    !strcmp(binding->behavior_dev,"KEY_PRESS") &&
-                    binding->param1 == ZMK_HID_USAGE(HID_USAGE_KEY,B1_ESC))
-                    esc_at = pos->timestamp;
+            sync_up_at = -1;
+            if (!pos->state && sync_held) {
+                /* Only this physical binding owns the release. Other keys
+                 * mapped to Esc must work once the one-second wait ends. */
+                sync_held=false;
+                sync_up_at=pos->timestamp;
             }
+            uint8_t layer = zmk_keymap_highest_layer_active();
+            if (pos->state && state.mode != NATIVE && layer < 4 &&
+                ((layer & 1) == !(options & B1_PLAIN_SYNC)) &&
+                (!(layer & 1) || original_fn(layer)) && original_binding(layer, 0, B1_ESC))
+                esc_at = pos->timestamp;
             return ZMK_EV_EVENT_BUBBLE;
         }
         enum fn_slot slot;
@@ -473,27 +755,47 @@ static int handle(const zmk_event_t *eh) {
     }
     const struct zmk_keycode_state_changed *ev=as_zmk_keycode_state_changed(eh);
     if (!ev) return ZMK_EV_EVENT_BUBBLE;
-    if (ev->state && (ev->usage_page!=HID_USAGE_KEY || ev->keycode!=B1_ESC)) {
-        state.guard_on_esc_up=false;
-        state.esc_repeat_until=0;
-    }
     if (ev->usage_page!=HID_USAGE_KEY || ev->keycode>255) {
         if (ev->state && !send_taps(sebeol_flush(&state))) sebeol_reset(&state);
         return ZMK_EV_EVENT_BUBBLE;
     }
-    /* A macro or another key mapped to Esc must not switch languages.
-     * A held ordinary key, NKRO bitmap or implicit modifier is also a chord. */
-    bool bypass_esc = false;
-    if (ev->state && ev->keycode == B1_ESC) {
-        bypass_esc = esc_at < 0 || ev->timestamp != esc_at || fn_owned || consumer_held() ||
-                     adapative_nkro.kb_keys_count || adapative_nkro.nkro_bits_count ||
-                     zmk_hid_get_keyboard_report()->body.modifiers;
-        esc_at = -1;
+    if (ev->keycode==B1_ESC && !ev->state && sync_up_at>=0 && ev->timestamp==sync_up_at) {
+        sync_up_at=-1;
+        return ZMK_EV_EVENT_HANDLED;
     }
-    /* Preserve Fn assignments, including printable keys and Caps Lock. */
-    if (ev->state && state.mode!=NATIVE &&
-        (bypass_esc || (zmk_keymap_highest_layer_active() & 1))) {
-        state.esc_repeat_until=0;
+    if (ev->keycode == B1_ESC && !ev->state && forwarding_esc) {
+        forwarding_esc = false;
+        if (!forward_esc(eh,false)) sebeol_reset(&state);
+        return ZMK_EV_EVENT_CAPTURED;
+    }
+    if (ev->state && ev->keycode == B1_ESC && state.mode != NATIVE) {
+        bool sync = esc_at >= 0 && ev->timestamp == esc_at && !ev->explicit_modifiers &&
+                    !ev->implicit_modifiers && !held_input() &&
+                    !swallowed[POS_E] && !swallowed[POS_L];
+        esc_at = -1;
+        if (sync) {
+            int original = target;
+            atomic_val_t epoch = atomic_get(&ble_epoch);
+            bool sent = send_taps(sebeol_english(&state));
+            if (original != destination() || original != target ||
+                (target >= BLE_BASE && epoch != atomic_get(&ble_epoch))) {
+                sync_held=true;
+                refresh_target();
+                return ZMK_EV_EVENT_HANDLED;
+            }
+            if (sent) {
+                sync_held = true;
+                schedule_phase(B1_WAIT_ESC);
+                alarm_ble_epoch = epoch;
+                return ZMK_EV_EVENT_HANDLED;
+            }
+            sebeol_reset(&state);
+            forwarding_esc = true;
+            forward_esc(eh,true);
+            return ZMK_EV_EVENT_CAPTURED;
+        }
+    }
+    if (ev->state && state.mode!=NATIVE && (zmk_keymap_highest_layer_active() & 1)) {
         if (!send_taps(sebeol_flush(&state))) sebeol_reset(&state);
         return ZMK_EV_EVENT_BUBBLE;
     }
@@ -501,26 +803,6 @@ static int handle(const zmk_event_t *eh) {
     if (ev->implicit_modifiers) mods |= 1; /* preserve stock shortcut behaviors */
     sebeol_output o=sebeol_process(&state,(sebeol_input){
         ev->keycode,mods,ev->state,TYPE_KEY,ev->timestamp});
-    if (ev->keycode==B1_ESC && !o.consume) {
-        if (ev->state && o.count && o.taps[o.count-1].usage == B1_LANG2) {
-            /* One ordered batch: pending text, then LANG2. A failed
-             * synthetic report must not swallow the physical Escape. */
-            int original = target;
-            bool sent = send_taps(o);
-            if (original != destination() || original != target) {
-                refresh_target();
-                return ZMK_EV_EVENT_HANDLED;
-            }
-            forwarding_esc = true;
-            if (!forward_esc(eh,true) || !sent) sebeol_reset(&state);
-            return ZMK_EV_EVENT_CAPTURED;
-        }
-        if (!ev->state && forwarding_esc) {
-            forwarding_esc = false;
-            if (!forward_esc(eh,false)) sebeol_reset(&state);
-            return ZMK_EV_EVENT_CAPTURED;
-        }
-    }
     if (!send_taps(o)) sebeol_reset(&state);
     if (state.pending && ev->state) {
         deadline=k_uptime_get()+400;
@@ -559,6 +841,7 @@ extern struct zmk_event_subscription __event_subscriptions_start[], __event_subs
 static int init_router(const struct device *unused) {
     ARG_UNUSED(unused);
     sebeol_init(&state);
+    options = b1_load();
     bool before=false;
 #ifndef B1_TEST
     extern const struct zmk_listener zmk_listener_keymap;

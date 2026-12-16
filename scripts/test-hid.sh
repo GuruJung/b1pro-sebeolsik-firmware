@@ -25,9 +25,9 @@ in_builder '
        grep -qx "ESC_SAFETY $link PASS" "/out/hid/$mode.log"
        grep -qx "TAB_PARITY $link PASS" "/out/hid/$mode.log"
        grep -qx "ESC_SYNC $link 21 0 145 0 41 0" "/out/hid/$mode.log"
-       for trial in ESC_REPEAT ESC_FIVE; do
-          grep -qx "$trial $link 21 0 14 0 145 0 41 0 14 0 9 0" "/out/hid/$mode.log"
-       done
+       grep -qx "SETTINGS HOLD STORAGE SCAN PASS" "/out/hid/$mode.log"
+       grep -qx "ESC_FIVE $link PASS" "/out/hid/$mode.log"
+       grep -qx "ESC_REPEAT $link 21 0 14 0 145 0 41 0 14 0 9 0" "/out/hid/$mode.log"
     done
     grep -qx "PROFILE_RECOVERY PASS" "/out/hid/$mode.log"
     grep -qx "LANG_PROBE $link 39 144 released" /out/hid/PROBE.log

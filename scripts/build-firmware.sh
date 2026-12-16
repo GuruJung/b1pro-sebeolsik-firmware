@@ -45,6 +45,11 @@ else
 fi
 if [[ $feature = y ]]; then
   grep -qx CONFIG_B1_SEBEOL=y "$dir/.config"
+  grep -qx CONFIG_SETTINGS_NVS=y "$dir/.config"
+  grep -qx CONFIG_GPIO=y "$dir/.config"
+  for symbol in b1_scan_drop b1_position_drop b1_feedback __wrap_zmk_factory_recover; do
+    grep -q " $symbol$" "$dir/zmk.map" || { echo "Missing $symbol"; exit 1; }
+  done
   python3 - "$dir/zmk.map" <<'PY'
 import sys
 data = open(sys.argv[1]).read()

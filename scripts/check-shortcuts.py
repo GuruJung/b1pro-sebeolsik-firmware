@@ -31,6 +31,11 @@ def from_dts(path, probe=False):
         raise SystemExit("Expected four 82-key 071A layers")
     for index, profile in [(0, "Mac"), (2, "Win")]:
         report(profile, [layers[i][pos] for pos in (48,42) for i in (index,index+1)])
+        for pos, expected in [(0, "kp 0x70029"), (31, "kp 0x70008"),
+                              (51, "kp 0x7000f"), (72, f"mo 0x{index+1}")]:
+            if layers[index][pos] != expected or layers[index+1][pos] != "trans":
+                raise SystemExit(f"{profile} default control slot {pos} unavailable")
+        print(f"{profile} Fn / E / L / Esc slots OK")
         if probe:
             for pos, code in [(39, "kp 0x7002f"), (40, "kp 0x70030")]:
                 if layers[index][pos] != code or layers[index+1][pos] != "trans":

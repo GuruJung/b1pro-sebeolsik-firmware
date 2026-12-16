@@ -12,6 +12,37 @@
 #include <zmk/hid.h>
 #include <dt-bindings/zmk/keys.h>
 #include "sebeol.h"
+#include "b1_controls.h"
+#ifdef B1_ROUTER
+extern bool b1_position_drop(int pos,bool down);
+extern bool b1_scan_drop(uint32_t row,uint32_t col,bool down);
+extern void b1_test_finish(void);
+extern uint8_t b1_test_options(void);
+extern enum b1_phase b1_test_phase(void);
+extern void b1_test_reload(void);
+static uint8_t saved[3];
+static bool fail_save;
+static int erase_failures, recoveries;
+extern void __wrap_zmk_factory_recover(void);
+void __real_zmk_factory_recover(void) { recoveries++; }
+int erase_options(void) {
+    if (erase_failures) { erase_failures--; return -EIO; }
+    memset(saved,0,sizeof(saved));
+    return 0;
+}
+static int saves;
+static enum b1_color feedback;
+void b1_feedback(enum b1_color c) { feedback=c; }
+int persist(const uint8_t *record) {
+    if (fail_save) return -EIO;
+    memcpy(saved,record,3);
+    saves++;
+    return 0;
+}
+uint8_t b1_load(void) { return b1_decode(saved,sizeof(saved)); }
+#else
+static bool b1_position_drop(int pos,bool down) { return false; }
+#endif
 #include <zmk/behavior.h>
 LOG_MODULE_REGISTER(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define CHECK(x) do {if (!(x)) {printf("FAIL line %d %s\n",__LINE__,#x);exit(1);}}while(0)
@@ -27,13 +58,19 @@ extern volatile uint8_t b1_launcher_conflicts;
 static enum zmk_transport transport = ZMK_TRANSPORT_USB;
 uint8_t macro_running;
 bool get_fn_win_lock(void) {return false;}
-static bool custom,win;
+static bool custom,win,custom_fn;
 uint8_t zmk_keymap_highest_layer_active(void) {return (win ? 2 : 0)+(chord ? 1 : 0);}
 struct zmk_behavior_binding *get_zmk_keymap(uint8_t layer,uint8_t pos) {
     static struct zmk_behavior_binding fn, base;
     fn.behavior_dev=custom?"KEY_PRESS":"TRANS";
     base.behavior_dev="KEY_PRESS";
     base.param1=pos==48 ? H : pos==39 ? LEFT_BRACKET : pos==40 ? RIGHT_BRACKET : CAPS;
+    if (pos==72 && !custom_fn) {
+        base.behavior_dev="MO";
+        base.param1=layer+1;
+    }
+    if (pos==31) base.param1=E;
+    if (pos==51) base.param1=L;
     if (!pos) base.param1=custom ? A : ESC;
     return (layer & 1)?&fn:&base;
 }
@@ -83,6 +120,7 @@ static void key(int usage,bool down) {
 }
 static void tap(int usage) { key(usage,true);key(usage,false); }
 static void position(int pos,bool down) {
+    if (b1_position_drop(pos,down)) return;
     ZMK_EVENT_RAISE(new_zmk_position_state_changed((struct zmk_position_state_changed){
         .position=pos,.state=down,.timestamp=k_uptime_get()}));
 }
@@ -90,6 +128,7 @@ static void action(int pos) {chord=true;position(pos,true);chord=false;position(
 /* Mirror the pinned keymap's KEY_PRESS binding which forwards the
  * original position timestamp to the keycode event. */
 static void physical_esc(bool down) {
+    if (b1_position_drop(0,down)) return;
     int64_t when=k_uptime_get();
     ZMK_EVENT_RAISE(new_zmk_position_state_changed((struct zmk_position_state_changed){
         .position=0,.state=down,.timestamp=when}));
@@ -222,8 +261,145 @@ static void select_link(enum zmk_transport next) {
         .endpoint=zmk_endpoints_selected()}));
 }
 
+static void fn(bool down) {
+    position(72,down);
+    chord=down;
+}
+static void fn_escape(void) { fn(true);escape_tap();fn(false); }
+static void set_option(int pos) {
+    fn(true);
+    CHECK(b1_position_drop(31,true));
+    CHECK(b1_position_drop(pos,true));
+    b1_test_finish();
+    CHECK(b1_position_drop(pos,false));
+    CHECK(b1_position_drop(31,false));
+    fn(false);
+}
+
+static void settings_test(void) {
+    CHECK(!b1_test_options());
+    k_msleep(160);
+    CHECK(!reports && b1_test_phase()==B1_IDLE);
+    for(int i=0;i<3;i++) escape_tap();
+    CHECK(reports==6);
+    for(int i=0;i<6;i+=2) {expect(i,41,0);expect(i+1,0,0);}
+    reports=0;
+    fn_escape();
+    CHECK(reports==2 && b1_test_phase()==B1_WAIT_ESC);
+    expect(0,B1_LANG2,0);
+    CHECK(b1_scan_drop(4,1,true) && !b1_scan_drop(8,1,true));
+    for (int p=0;p<77;p++) {
+        CHECK(b1_position_drop(p,true));
+        CHECK(b1_position_drop(p,false));
+    }
+    CHECK(b1_position_drop(55,true));
+    k_msleep(930);CHECK(reports==2);
+    k_msleep(120);CHECK(reports==4);expect(2,41,0);expect(3,0,0);
+    CHECK(b1_scan_drop(4,1,false) && b1_position_drop(55,false));
+    CHECK(!b1_scan_drop(4,1,true) && !b1_scan_drop(4,1,false));
+    reports=0;
+    fn(true);physical_esc(true);fn(false);b1_test_finish();
+    CHECK(reports==4);
+    position(42,true);key(B1_ESC,true);
+    CHECK(reports==5);expect(4,B1_ESC,0);
+    physical_esc(false);CHECK(reports==5 && host_key==B1_ESC);
+    position(42,false);key(B1_ESC,false);
+    CHECK(reports==6 && !host_key);clean();
+    reports=0;
+    fn_escape();sleep_wake();b1_test_finish();
+    CHECK(reports==2 && b1_test_phase()==B1_IDLE);
+    reports=0;
+    custom_fn=true;
+    fn_escape();CHECK(reports==2);expect(0,B1_ESC,0);
+    reports=0;custom_fn=false;
+    fn_escape();select_link(ZMK_TRANSPORT_BLE);b1_test_finish();
+    CHECK(reports==2 && b1_test_phase()==B1_IDLE);
+    reports=0;
+    fn_escape();b1_test_disconnect(0);b1_test_finish();
+    CHECK(reports==2 && b1_test_phase()==B1_IDLE);
+    reports=0;
+    b1_test_switch(1,false);profile=1;k_msleep(155);
+    CHECK(!reports && b1_test_phase()==B1_IDLE);
+    toggle_language(0);expect_kf();
+    reports=0;
+    select_link(ZMK_TRANSPORT_USB);profile=0;
+    k_msleep(155);CHECK(!reports && !b1_test_options());
+    fn(true);position(31,true);position(31,false);fn(false);
+    fn(true);position(31,true);physical_esc(true);
+    k_msleep(200);fn(false);physical_esc(false);position(31,false);
+    b1_test_finish();
+    CHECK(!reports && !saves);
+    fn(true);position(31,true);position(51,true);position(57,true);
+    position(57,false);position(51,false);position(31,false);fn(false);
+    b1_test_finish();CHECK(!saves);
+    fn(true);position(31,true);physical_esc(true);
+    CHECK(!b1_position_drop(51,true));key(15,true);
+    position(51,false);key(15,false);
+    b1_test_finish();physical_esc(false);position(31,false);fn(false);
+    CHECK(!saves && reports==2);expect(0,15,0);
+    reports=0;
+    fn(true);position(31,true);position(51,true);escape_tap();
+    position(51,false);position(31,false);fn(false);
+    CHECK(!saves && reports==2);expect(0,B1_ESC,0);
+    reports=0;
+    custom=true;fn(true);
+    CHECK(!b1_position_drop(31,true));position(31,false);fn(false);
+    custom=false;
+    action(48);fn(true);
+    CHECK(!b1_position_drop(31,true));position(31,false);fn(false);action(48);
+    fn(true);position(31,true);physical_esc(true);
+    k_msleep(920);CHECK(!saves);
+    k_msleep(140);CHECK(saves==1 && feedback==B1_GREEN);
+    k_msleep(4000);CHECK(saves==1 && !reports);
+    physical_esc(false);escape_tap();
+    CHECK(!reports && b1_test_phase()==B1_IDLE);
+    position(31,false);fn(false);
+    b1_test_reload();CHECK(b1_test_options()==B1_PLAIN_SYNC);
+    fn(true);position(31,true);fn(false);escape_tap();
+    CHECK(reports==2 && b1_test_phase()==B1_IDLE);expect(0,B1_ESC,0);
+    position(31,false);reports=0;
+    fn_escape();CHECK(reports==2);expect(0,41,0);
+    reports=0;
+    escape_tap();CHECK(reports==2);b1_test_finish();
+    CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,41,0);
+    reports=0;
+    fail_save=true;set_option(51);fail_save=false;
+    CHECK(feedback==B1_BLUE && b1_test_options()==1 && saves==1);
+    set_option(0);CHECK(feedback==B1_RED && !b1_test_options());
+    set_option(51);CHECK(feedback==B1_GREEN && b1_test_options()==2);
+    escape_tap();CHECK(reports==2);expect(0,41,0);
+    reports=0;fn_escape();b1_test_finish();
+    CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,41,0);
+    reports=0;
+    select_link(ZMK_TRANSPORT_24G);
+    k_msleep(160);CHECK(b1_test_phase()==B1_WAIT_LANG);
+    ready=false;k_msleep(160);ready=true;
+    CHECK(!reports && b1_test_phase()==B1_IDLE);
+    select_link(ZMK_TRANSPORT_USB);
+    k_msleep(900);CHECK(!reports && b1_test_phase()==B1_WAIT_LANG);
+    k_msleep(220);CHECK(reports==2);expect(0,B1_LANG2,0);reports=0;
+    set_option(0);CHECK(feedback==B1_GREEN && b1_test_options()==3);
+    b1_test_reload();CHECK(b1_test_options()==3 && !reports);
+    /* Simulate factory reset and reboot, including a transient erase
+     * failure and a second failure while writing the OFF fallback. */
+    for (int i=0;i<3;i++) {
+        erase_failures=(i!=0);
+        fail_save=(i==2);
+        __wrap_zmk_factory_recover();
+        fail_save=false;
+        b1_test_reload();
+        CHECK(!b1_test_options() && recoveries==i+1 && !erase_failures);
+        set_option(51);set_option(0);
+        CHECK(b1_test_options()==3 && !reports);
+    }
+    puts("REMAP RELEASE AND FACTORY RESET PASS");
+    puts("SETTINGS HOLD STORAGE SCAN PASS");
+}
 static void expect_start(void) {
     k_msleep(155);
+    CHECK(!reports && b1_test_phase()==B1_WAIT_LANG);
+    CHECK(b1_position_drop(42,true) && b1_position_drop(42,false));
+    b1_test_finish();
     CHECK(reports==2);
     expect(0,B1_LANG2,0);expect(1,0,0);clean();
     reports=0;
@@ -232,6 +408,7 @@ static void expect_start(void) {
 static void check_startup(void) {
     native=false;
     ready=true;
+    settings_test();
     /* The selectors can precede the first endpoint. Charger changes may
      * also occur after selection, while the startup tap is reserved. */
     select_link(ZMK_TRANSPORT_NONE);
@@ -320,10 +497,10 @@ static void check_startup(void) {
     select_link(ZMK_TRANSPORT_24G);
     position(50,false);
     expect_start();
-    escape_tap();CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,41,0);
+    escape_tap();b1_test_finish();CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,41,0);
     reports=0;
     select_link(ZMK_TRANSPORT_USB);
-    escape_tap();k_msleep(150);CHECK(reports==4);
+    escape_tap();k_msleep(150);CHECK(reports==2);b1_test_finish();CHECK(reports==4);
     expect(0,B1_LANG2,0);expect(2,41,0);
     reports=0;
     inject_input=true;
@@ -416,8 +593,9 @@ static void check_escape_sync(void) {
     escape_tap();
     position(12,false);key(C_VOL_UP,false);
     CHECK(reports==2);expect(0,41,0);expect(1,0,0);
-    physical_esc(true);key(C_VOL_UP,true);key(C_VOL_UP,false);physical_esc(false);
-    CHECK(consumer_reports==4 && reports==6);
+    physical_esc(true);position(12,true);position(12,false);physical_esc(false);
+    CHECK(consumer_reports==2 && reports==4);
+    b1_test_finish();CHECK(reports==6);
     expect(2,B1_LANG2,0);expect(4,B1_ESC,0);
     toggle_language(0);
     CHECK(!zmk_hid_consumer_is_pressed(HID_USAGE_CONSUMER_VOLUME_INCREMENT));
@@ -429,10 +607,10 @@ static void check_escape_sync(void) {
     escape_tap();position(48,false);
     CHECK(reports==2);expect(0,41,0);expect(1,0,0);
     expect_kf();
-    /* An Esc failure after LANG2 must clear the guard and restore Native. */
+    /* An Esc failure after LANG2 must end blocking and restore Native. */
     for (int edge=1;edge<=2;edge++) {
         reports=downstream_presses=downstream_releases=0;
-        fail_next=2+edge;escape_tap();
+        fail_next=2+edge;escape_tap();b1_test_finish();
         CHECK(reports==(edge==1?4:5) && !host_key);
         expect(0,B1_LANG2,0);expect(1,0,0);
         expect(2,41,0);expect(3,0,0);
@@ -445,7 +623,7 @@ static void check_escape_sync(void) {
         action(48);action(42);expect_kf();
     }
     /* A second failed release must schedule a retry without another Esc. */
-    reports=0;failed_esc_releases=2;escape_tap();
+    reports=0;failed_esc_releases=2;escape_tap();b1_test_finish();
     CHECK(reports==5 && host_key==B1_ESC);
     k_msleep(80);
     CHECK(reports==6 && !host_key);
@@ -469,41 +647,35 @@ static void check_escape_sync(void) {
     CHECK(reports==4);expect(0,41,0);expect(2,41,0);
     expect_kf();
     reports=0;
-    /* A later key cancels the guard, not the English request. */
-    physical_esc(true);key(225,true);key(225,false);physical_esc(false);
-    CHECK(reports==6);expect(0,B1_LANG2,0);expect(2,B1_ESC,0);
-    escape_tap();CHECK(reports==10);
-    toggle_language(0);reports=0;
-    physical_esc(true);position(50,true);position(50,false);physical_esc(false);
-    CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,B1_ESC,0);
-    escape_tap();CHECK(reports==8);
+    physical_esc(true);position(50,true);position(50,false);
+    CHECK(reports==2);b1_test_finish();
+    CHECK(reports==4);physical_esc(false);CHECK(reports==4);
     toggle_language(0);expect_kf();
     /* A failed pending tap stops the batch before LANG2, but not Esc. */
     reports=0;tap(14);fail_next=1;escape_tap();
     CHECK(reports==4);expect(0,21,0);expect(1,0,0);expect(2,B1_ESC,0);expect(3,0,0);
     action(48);action(42);expect_kf();
     reports=0;
-    tap(14); /* Pending Korean r, LANG2, then stock Esc. */
+    tap(14); /* Pending Korean r, LANG2, then delayed Esc. */
     CHECK(!reports);
     downstream_presses=downstream_releases=0;
     physical_esc(true);
-    CHECK(reports==5);
-    expect(0,21,0);expect(1,0,0);expect(2,B1_LANG2,0);expect(3,0,0);expect(4,41,0);
-    CHECK(host_key==41);
-    physical_esc(false);
+    CHECK(reports==4);
+    expect(0,21,0);expect(1,0,0);expect(2,B1_LANG2,0);expect(3,0,0);
+    physical_esc(false);b1_test_finish();expect(4,41,0);
     CHECK(reports==6);expect(5,0,0);clean();
     CHECK(downstream_presses==1 && downstream_releases==1);
     printf("ESC_SYNC %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
     for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
     puts("");
     /* Replay kf -> Esc x3 -> kf. Only one Esc and one LANG2 reach HID.
-     * Wireless listeners still get each edge. A vi command ends the run. */
+     * Only the initiating physical pair reaches wireless listeners. */
     toggle_language(0);
     reports=0;
     expect_kf();
     downstream_presses=downstream_releases=0;
     escape_tap();position(80,true);position(80,false);escape_tap();escape_tap();
-    CHECK(reports==8 && downstream_presses==3 && downstream_releases==3);
+    b1_test_finish();CHECK(reports==8 && downstream_presses==1 && downstream_releases==1);
     expect(4,B1_LANG2,0);expect(5,0,0);expect(6,41,0);expect(7,0,0);
     clean();
     tap(14);tap(9);
@@ -511,27 +683,24 @@ static void check_escape_sync(void) {
     printf("ESC_REPEAT %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
     for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
     puts("");
-    /* Five presses straddling the former 1 s cutoff, as seen in Notes. */
+    /* The other mapping permits unrestricted repeats, including in KO. */
+    set_option(0);
     toggle_language(0);
     reports=0;
+    for (int i=0;i<5;i++) escape_tap();
+    CHECK(reports==10);
+    for (int i=0;i<10;i+=2) {expect(i,41,0);expect(i+1,0,0);}
     expect_kf();
-    downstream_presses=downstream_releases=0;
-    for (int i=0;i<5;i++) {
-        if (i) k_msleep(260);
-        escape_tap();
-    }
-    CHECK(reports==8 && downstream_presses==5 && downstream_releases==5);
-    expect(4,B1_LANG2,0);expect(5,0,0);expect(6,41,0);expect(7,0,0);
-    tap(14);tap(9);
-    CHECK(reports==12);expect(8,14,0);expect(10,9,0);clean();
-    printf("ESC_FIVE %s",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
-    for (int i=0;i<reports;i++) printf(" %d",logbuf[i].body.keys[0]);
-    puts("");
+    reports=0;
+    fn_escape();b1_test_finish();
+    CHECK(reports==4);expect(0,B1_LANG2,0);expect(2,41,0);
+    set_option(0);
+    printf("ESC_FIVE %s PASS\n",transport==ZMK_TRANSPORT_BLE?"BLE":"USB");
     /* Also recover when only the host changed language. */
     win=true;
     for(int i=0;i<3;i++) {
         int first=reports;
-        escape_tap();
+        escape_tap();b1_test_finish();
         expect(first,B1_LANG2,0);expect(first+1,0,0);
         expect(first+2,41,0);expect(first+3,0,0);
         CHECK(reports==first+4);
@@ -549,27 +718,27 @@ static void check_escape_sync(void) {
     /* Reproduce the manual kf -> LANG2 -> Fn+Caps -> kf -> Caps -> kf
      * trial with a single physical Esc replacing the two manual actions. */
     reports=0;
-    expect_kf();escape_tap();tap(14);tap(9);
+    expect_kf();escape_tap();b1_test_finish();tap(14);tap(9);
     CHECK(reports==12);
     expect(4,B1_LANG2,0);expect(5,0,0);expect(6,41,0);expect(7,0,0);
     expect(8,14,0);expect(10,9,0);
     toggle_language(0);expect_kf();
     /* A new shortcut remains usable immediately after synchronization. */
     reports=0;
-    escape_tap();key(225,true);escape_tap();key(225,false);
+    escape_tap();b1_test_finish();key(225,true);escape_tap();key(225,false);
     CHECK(reports==8);expect(5,B1_ESC,2);expect(6,0,2);
     toggle_language(0);expect_kf();
     reports=0;
-    escape_tap();chord=true;escape_tap();chord=false;
+    escape_tap();b1_test_finish();chord=true;escape_tap();chord=false;
     CHECK(reports==6);expect(4,B1_ESC,0);expect(5,0,0);
     toggle_language(0);expect_kf();
     reports=0;
-    escape_tap();custom=true;escape_tap();custom=false;
+    escape_tap();b1_test_finish();custom=true;escape_tap();custom=false;
     CHECK(reports==6);expect(4,B1_ESC,0);expect(5,0,0);
     toggle_language(0);expect_kf();
     /* Notes also reproduced after a committed word. No pending jamo. */
     reports=0;
-    expect_kf();tap(B1_SPACE);escape_tap();tap(14);tap(9);
+    expect_kf();tap(B1_SPACE);escape_tap();b1_test_finish();tap(14);tap(9);
     CHECK(reports==14);
     expect(4,B1_SPACE,0);expect(5,0,0);expect(6,B1_LANG2,0);expect(7,0,0);
     expect(8,41,0);expect(9,0,0);expect(10,14,0);expect(12,9,0);
@@ -701,7 +870,7 @@ void main(void) {
     action(48);action(42);tap(14);
     transport=ZMK_TRANSPORT_BLE;
     ZMK_EVENT_RAISE(new_zmk_endpoint_changed((struct zmk_endpoint_changed){.endpoint=zmk_endpoints_selected()}));
-    k_msleep(450);
+    k_msleep(450);CHECK(reports==4);b1_test_finish();
     CHECK(reports==6);expect(4,B1_LANG2,0);expect(5,0,0);
     reports=0;
     action(42);tap(9);expect(0,14,0);
@@ -735,6 +904,7 @@ void main(void) {
     CHECK(reports==7 && host_key==14);
     profile++;
     k_msleep(155);
+    b1_test_finish();
     /* The recovery worker observes the profile change. Only the new
      * target's LANG2 may follow, never the previous release retry. */
     CHECK(reports==9 && !host_key);

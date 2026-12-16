@@ -16,6 +16,8 @@ STOCK = {"rkrrk": "각가", "rkRk": "가까", "rkqt": "값",
          "rkqt+Backspace": "갑", "Caps+r": "r"}
 BEFORE = ("usb_native", "usb_modifiers", "fn", "mac_win", "ipad_bluetooth")
 AFTER = BEFORE + ("boot_conversion", "startup_lang2", "early_input", "esc_lang2_first",
+                  "startup_off", "startup_block", "manual_block", "settings_hold",
+                  "settings_persist", "settings_led", "settings_matrix", "esc_pages",
                   "fn_h", "caps", "left_shift_space",
                   "right_shift_space", "hold_shift_space", "fn_caps",
                   "left_shift_digits", "right_shift_digits", "language_roundtrip",
@@ -32,7 +34,7 @@ def template(image):
     # Keep the Notes observation separate from the firmware editing verdict.
     tab = dict.fromkeys(("notes_direct", "native_parity", "hid_order", "pages_direct"),
                         "NOT_TESTED")
-    return dict(policy="conversion-start-lang2-first", usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
+    return dict(policy="configurable-esc-sync", usb="3434:071A", image_sha256=hashlib.sha256(image).hexdigest(),
                 ipad_os="", app="Notes", layout="Korean 2-set",
                 before=dict(version="", keymap_sha256="", text=dict.fromkeys(STOCK, ""),
                             checks=dict.fromkeys(BEFORE, "NOT_TESTED")),
