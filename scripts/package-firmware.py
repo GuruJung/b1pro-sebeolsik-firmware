@@ -24,7 +24,7 @@ def signer():
     trusted = signature.embedded_key()
     if not isinstance(key, Ed25519PrivateKey) or trusted is None or (
             key.public_key().public_bytes_raw() != trusted.public_bytes_raw()):
-        raise ValueError("앱에 등록한 Ed25519 키와 일치하지 않습니다.")
+        raise ValueError("CLI에 등록한 Ed25519 키와 일치하지 않습니다.")
     return key
 
 

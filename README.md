@@ -4,7 +4,7 @@
 
 Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌식 390**으로 한글을 쓸 수 있습니다. iPad에는 별도 앱이 필요 없습니다. 평소처럼 **Caps Lock**이나 **Shift+Space**로 한영을 전환하세요.
 
-**현재 배포 상태** — Keychron과 별개로 개발한 비공식 프로젝트입니다. Mac·Windows용 **B1 Pro 펌웨어 관리자 0.5.0**은 시험판이며 세벌식 펌웨어는 아직 배포하지 않습니다. 시험판에는 배포자 서명을 확인할 공개키가 없어 세벌식 펌웨어를 설치할 수 없습니다.
+**현재 배포 상태** — Keychron과 별개로 개발한 비공식 프로젝트입니다. Mac·Windows용 **B1 Pro 펌웨어 관리자 CLI 0.6.0**은 시험판이며 세벌식 펌웨어는 아직 배포하지 않습니다. 시험판에는 배포자 서명을 확인할 공개키가 없어 세벌식 펌웨어를 설치할 수 없습니다.
 
 [사용자 가이드](#사용자-가이드) · [처음 입력하기](#ipad-설정과-첫-입력) · [단축키](#자주-사용하는-단축키) · [개발자 가이드](#개발자-가이드)
 
@@ -38,14 +38,16 @@ Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌�
 
 ### 펌웨어 설치와 백업
 
-펌웨어 관리자는 macOS 13 이상(Apple Silicon·Intel)과 Windows 10·11 x64용입니다. 앱과 키보드에 넣을 펌웨어 파일은 별개입니다. **관리자를 통한 실물 설치와 복원은 아직 검증하지 않았습니다.** 아래는 서명된 펌웨어와 이를 지원하는 관리자가 배포된 뒤의 사용 순서입니다.
+Mac과 Windows에서 ZIP을 풀고 **Mac은 `b1fw`, Windows는 `b1fw.exe`**를 실행하면 한국어 숫자 메뉴가 열립니다. 명령어나 개발 도구 없이 사용할 수 있습니다. 지원 환경은 macOS 13 이상(Apple Silicon·Intel)과 Windows 10·11 x64입니다.
 
-1. [제조사 복구 절차](https://www.keychron.com/blogs/archived/how-to-use-the-launcher-web-app-or-manually-flash-firmware-for-your-b-pro-series-keyboard)를 확인하고 필요한 키맵을 별도로 저장하세요. 펌웨어를 바꾸면 키맵과 Bluetooth 페어링이 사라질 수 있으며, 관리자 백업에는 이 설정이 포함되지 않습니다.
-2. 관리자에서 키보드 ID를 확인하고 **기존 펌웨어 백업**으로 원본을 컴퓨터에 보관하세요.
-3. **세벌식 펌웨어 설치**에서 배포용 `.b1fw` 파일을 선택하세요. 앱이 파일에 기록된 기종과 실제 내용을 검사하고 현재 펌웨어를 한 번 더 백업합니다. 대상과 백업 위치를 확인한 뒤 설치를 시작하세요.
-4. 키보드가 다시 연결되면 iPad에서 직접 입력해 보세요. 이전 펌웨어로 돌아갈 때는 **백업한 펌웨어 복원**에서 직접 만든 `.b1fw`를 선택하세요. 복원 전에는 자동 백업이 없으므로 필요한 상태를 먼저 저장하세요.
+**CLI를 통한 실물 백업·설치·복원은 아직 검증하지 않았습니다.** 아래는 서명된 펌웨어와 이를 지원하는 관리자가 준비된 뒤의 사용 순서입니다.
 
-앱이 같은 키보드인지 확인할 수 없으면 설치와 복원을 중단합니다. [관리자 사용 방법](docs/firmware-manager.md)과 [연결 오류 및 복구 안내](docs/recovery.md)를 참고하세요.
+1. [제조사 복구 절차](https://www.keychron.com/blogs/archived/how-to-use-the-launcher-web-app-or-manually-flash-firmware-for-your-b-pro-series-keyboard)를 확인하고 키맵을 별도로 보관하세요. 키맵과 Bluetooth 페어링은 펌웨어 백업에 포함되지 않으며 업데이트 중 사라질 수 있습니다.
+2. 설치 파일(`.b1fw`)을 실행 파일 옆에 놓고 **2. 세벌식 펌웨어 설치**에서 번호로 고르세요. **1. 현재 펌웨어 백업**만 따로 할 수도 있습니다.
+3. 설치 중 키보드를 펌웨어 변경 모드(부트로더)로 **두 번** 전환합니다. 첫 번째는 현재 펌웨어를 백업하고 검사합니다. 일반 모드로 돌아와 결과를 확인한 뒤 직접 승인하세요. 두 번째는 키보드와 파일을 다시 확인한 뒤 자동으로 기록합니다. **키보드가 작동하지 않는 동안에는 Enter를 누를 필요가 없습니다.**
+4. 다시 연결되면 iPad에서 입력을 확인하세요. 이전 펌웨어로 돌아갈 때는 **3. 백업한 펌웨어 복원**에서 직접 만든 파일을 선택하세요. 복원 전에는 자동 백업이 없으므로 필요한 상태를 먼저 저장하세요.
+
+[관리자 실행 및 사용 방법](docs/firmware-manager.md) · [연결 오류 및 복구 안내](docs/recovery.md)
 
 ### iPad 설정과 첫 입력
 
@@ -155,8 +157,8 @@ iPadOS 26.7.3에서 [11번째 설치본 `ea6c362`](https://github.com/GuruJung/b
 |---|---|
 | 세벌식 390 조합 및 두벌식 키 변환 | [변환 코어](core/src/sebeol.c) |
 | 키 입력 처리, 단축키, 연결별 상태, 설정 표시등 | [ZMK 어댑터](firmware/zmk/adapter.c) · [표시등 제어](firmware/zmk/feedback.inc) |
-| 펌웨어 관리자 화면, 작업 순서, USB 장치 확인 | [화면](desktop/ui) · [작업 제어](desktop/app/controller.py) · [장치 처리](desktop/devices) |
-| 펌웨어 파일, 기기 사양, 서명 검사 | [패키지 처리](b1fw) · [패키지 형식과 서명 절차](docs/firmware-package.md) |
+| 펌웨어 관리자 CLI, 작업 순서, USB 장치 확인 | [명령어](internal/cli) · [메뉴](internal/menu) · [작업 제어](internal/manager) · [장치 처리](internal/device) |
+| 펌웨어 파일, 기기 사양, 서명 검사 | [Go 검증기](internal/packagefile) · [UF2 처리](internal/firmware) · [Python 빌드 도구](b1fw) · [패키지 형식과 서명 절차](docs/firmware-package.md) |
 | 빌드와 검증 | [스크립트](scripts) · [자동 테스트](tests) · [입력 실험 도구](tools) |
 
 ### 소스 받기와 기본 검사
@@ -215,39 +217,37 @@ bash scripts/build-firmware.sh baseline
 
 ### 펌웨어 관리자 실행과 패키징
 
-Python 3.12와 PySide6를 사용합니다. 아래 명령에서 `desktop/main.py`로 화면을 확인한 뒤 창을 닫으면 패키징을 진행할 수 있습니다.
-
-**macOS**에서는 Apple Silicon과 Intel 각각에 맞는 Python을 사용합니다.
+Go 1.27.5로 저장소 루트에서 실행합니다. `--selftest`는 합성 데이터와 모의 장치로 설치와 복원을 확인합니다.
 
 ```bash
-python3.12 -m venv .local/gui
-source .local/gui/bin/activate
-python3 -m pip install --only-binary=:all: -r desktop/requirements.txt
-python3 desktop/main.py
-bash scripts/build-firmware-gui.sh --selftest
+go run ./cmd/b1fw help
+go run ./cmd/b1fw --selftest
+go vet ./...
+go test -count=1 ./...
 ```
 
-**Windows x64**에서는 PowerShell에서 실행합니다.
+[CLI 빌드 및 배포 준비](docs/desktop-build.md)에 따라 개발용 Python 환경을 준비한 뒤 기존 Python 도구와의 양방향 패키지 호환성을 검사하고 ZIP을 만듭니다.
+
+**Mac 및 Linux**
+
+```bash
+go test -race -count=1 ./...
+bash scripts/test-firmware-cli.sh --compat
+bash scripts/build-firmware-cli.sh --selftest
+```
+
+**Windows PowerShell**
 
 ```powershell
-$env:PYTHONUTF8 = "1"
-py -3.12 -m venv .local\gui
-$env:Path = "$PWD\.local\gui\Scripts;$env:Path"
-python -m pip install --only-binary=:all: -r desktop/requirements.txt
-python desktop/main.py
-.\scripts\build-firmware-gui.ps1 -SelfTest
+.\scripts\test-firmware-cli.ps1 -Compat
+if ($LASTEXITCODE -ne 0) { exit 1 }
+.\scripts\build-firmware-cli.ps1 -SelfTest
+if ($LASTEXITCODE -ne 0) { exit 1 }
 ```
 
-Mac용 DMG는 `build/desktop/darwin-arm64/` 또는 `build/desktop/darwin-x86_64/`에, Windows용 ZIP은 `build/desktop/win32-amd64/`에 생성됩니다. [앱 빌드 및 배포 준비](docs/desktop-build.md)에서 서명, 공증과 실기 검사 항목을 확인하세요.
+배포 대상에서는 `build/cli/`에 단일 실행 파일과 라이선스 고지를 포함한 ZIP이 생성됩니다. Linux는 모의 검사용 실행 파일만 만듭니다.
 
-### 변경 사항 검증
-
-**관리자**를 수정했다면 위 가상 환경에서 단위 검사와 모의 백업·설치·복원 검사를 실행합니다. Windows에서는 `python3` 대신 `python`을 사용합니다.
-
-```bash
-python3 -m unittest discover -s tests/firmware_gui -v
-python3 scripts/test-firmware-gui.py --smoke
-```
+### 펌웨어 변경 사항 검증
 
 **펌웨어**를 수정했다면 준비된 Mac에서 [검사 절차와 실기 시험표](docs/testing.md)를 읽고 입력 비교 도구, 가상 iPad 검사와 전체 평가를 실행합니다.
 
@@ -265,7 +265,7 @@ bash scripts/eval.sh
 
 [Checks](https://github.com/GuruJung/b1pro-sebeolsik-firmware/actions/workflows/checks.yml)는 `main`에 푸시하거나 PR을 열면 Linux, macOS 두 아키텍처, Windows에서 검사합니다. 일반 실행에서는 설치 파일을 보관하지 않습니다.
 
-공개 보관 승인을 받은 경우 **Run workflow**에서 `main`을 선택하고 시험판 보관 옵션(`keep_desktop`)을 켜세요. 성공한 빌드의 **Artifacts**에서 Mac용 DMG 두 종류와 Windows x64용 ZIP을 30일간 받을 수 있습니다. 실행 요약에서 커밋과 SHA-256을 확인하세요. 펌웨어와 개인 백업은 포함되지 않으며 GitHub Release는 자동으로 생성되지 않습니다.
+공개 보관 승인을 받은 경우 **Run workflow**에서 `main`을 선택하고 시험판 보관 옵션(`keep_cli`)을 켜세요. 성공한 빌드의 **Artifacts**에서 Mac 두 아키텍처와 Windows x64용 ZIP을 30일간 받을 수 있습니다. 실행 요약에서 커밋과 SHA-256을 확인하세요. 펌웨어와 개인 백업은 포함되지 않으며 GitHub Release는 자동으로 생성되지 않습니다.
 
 ### 입력 처리 시 주의할 점
 
@@ -275,4 +275,4 @@ bash scripts/eval.sh
 
 ### 공개 범위와 라이선스
 
-자체 코드의 라이선스는 아직 정하지 않았습니다. [참고 설정의 MIT 고지](firmware/zmk/config/LICENSE.reference)는 해당 자료에 적용됩니다. 타사 코드와 바이너리의 배포 조건은 [펌웨어 의존성 설명](docs/setup.md)과 [관리자 타사 고지](desktop/packaging/THIRD-PARTY-NOTICES.txt)를 확인하세요. 공개 커밋, 로그와 이슈에는 개인 키맵, 입력 기록, 장치 백업, 페어링 정보나 인증 정보를 남기지 마세요.
+자체 코드의 라이선스는 아직 정하지 않았습니다. [참고 설정의 MIT 고지](firmware/zmk/config/LICENSE.reference)는 해당 자료에 적용됩니다. 타사 코드와 바이너리의 배포 조건은 [펌웨어 의존성 설명](docs/setup.md)과 [CLI 배포 문서](docs/desktop-build.md) 및 ZIP의 `THIRD-PARTY-NOTICES.txt`를 확인하세요. 공개 커밋, 로그와 이슈에는 개인 키맵, 입력 기록, 장치 백업, 페어링 정보나 인증 정보를 남기지 마세요.

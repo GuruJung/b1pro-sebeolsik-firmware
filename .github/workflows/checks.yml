@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      keep_desktop:
-        description: 'Mac·Windows 시험판을 공개 Actions 아티팩트로 30일간 보관 (main 전용)'
+      keep_cli:
+        description: 'Mac·Windows CLI 시험판을 공개 Actions 아티팩트로 30일간 보관 (main 전용)'
         type: boolean
         default: false
 
@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 30
     env:
       PYTHONUTF8: '1'
-      QT_QPA_PLATFORM: offscreen
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -29,11 +28,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
         include:
           - os: macos-latest
-            installer: build/desktop/darwin-arm64/B1Pro-Firmware-Manager-*-macOS-arm64.dmg
+            archive: build/cli/b1fw-*-macos-arm64.zip
           - os: macos-15-intel
-            installer: build/desktop/darwin-x86_64/B1Pro-Firmware-Manager-*-macOS-x64.dmg
+            archive: build/cli/b1fw-*-macos-amd64.zip
           - os: windows-latest
-            installer: build/desktop/win32-amd64/B1Pro-Firmware-Manager-*-Windows-x64.zip
+            archive: build/cli/b1fw-*-windows-amd64.zip
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +40,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Core, feedback and firmware validators
         if: runner.os != 'Windows'
         shell: bash
@@ -65,43 +67,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tests/unit/hardware.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Qt runtime for headless Linux tests
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
-      - name: Desktop dependencies
-        run: 'python -m pip install --only-binary=:all: -r desktop/requirements.txt'
-      - name: Desktop tests with simulated devices
-        run: python -m unittest discover -s tests/firmware_gui -v
-      - name: Desktop smoke test
-        run: python scripts/test-firmware-gui.py --smoke
-      - name: macOS disk image and frozen self-test
-        if: runner.os == 'macOS'
+      - name: Developer dependencies for package compatibility
+        run: 'python -m pip install --only-binary=:all: -r scripts/requirements-firmware.txt'
+      - name: Check Go packages
+        run: go vet ./...
+      - name: Test CLI with simulated devices
+        run: go test -count=1 ./...
+      - name: Check for data races
+        if: runner.os != 'Windows'
+        run: go test -race -count=1 ./...
+      - name: Check package compatibility and CLI build
+        if: runner.os != 'Windows'
         shell: bash
-        run: bash scripts/build-firmware-gui.sh --selftest
-      - name: Windows archive and frozen self-test
+        run: |
+          bash scripts/test-firmware-cli.sh --compat
+          bash scripts/build-firmware-cli.sh --selftest
+      - name: Check Windows package compatibility and CLI build
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/build-firmware-gui.ps1 -SelfTest
-      - name: Keep tested desktop installer
-        id: installer
-        if: github.event_name == 'workflow_dispatch' && inputs.keep_desktop && github.ref == 'refs/heads/main' && matrix.installer != ''
+        run: |
+          .\scripts\test-firmware-cli.ps1 -Compat
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\scripts\build-firmware-cli.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Keep tested CLI archive
+        id: archive
+        if: github.event_name == 'workflow_dispatch' && inputs.keep_cli && github.ref == 'refs/heads/main' && matrix.archive != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ matrix.installer }}
+          path: ${{ matrix.archive }}
           archive: false
           if-no-files-found: error
           retention-days: 30
-      - name: Record installer link and checksum
-        if: steps.installer.outcome == 'success'
+      - name: Record archive link and checksum
+        if: steps.archive.outcome == 'success'
         shell: pwsh
         env:
-          DOWNLOAD_URL: ${{ steps.installer.outputs.artifact-url }}
-          SHA256: ${{ steps.installer.outputs.artifact-digest }}
+          DOWNLOAD_URL: ${{ steps.archive.outputs.artifact-url }}
+          SHA256: ${{ steps.archive.outputs.artifact-digest }}
         run: |
           @"
-          ### 펌웨어 관리자 시험판 · $env:RUNNER_OS $env:RUNNER_ARCH
+          ### 펌웨어 관리자 CLI 시험판 · $env:RUNNER_OS $env:RUNNER_ARCH
 
           [다운로드]($env:DOWNLOAD_URL) · 30일 보관 · 펌웨어 미포함
 
