@@ -1,36 +1,10 @@
-"""Check every UF2 block and the USB identity before accepting a local build."""
-import hashlib
+"""Backward-compatible CLI for firmware builds and hardware records."""
 from pathlib import Path
 import struct
 import sys
 
-STOCK = "f60e1bbca6b1992bbae97f48dcfdddcf7bd6b44aaee483696a72aba1b4d093c1"
-USB = bytes.fromhex("120100020000004034341a07")
-
-
-def require(ok, message):
-    if not ok:
-        raise ValueError(message)
-
-
-def verify(data, stock=False):
-    digest = hashlib.sha256(data).hexdigest()
-    require(not stock or digest == STOCK, "stock SHA-256")
-    count, remainder = divmod(len(data), 512)
-    require(count and not remainder, "UF2 size")
-    payload = bytearray()
-    for i in range(count):
-        offset = i * 512
-        magic, tag, flags, addr, size, num, total, chip = struct.unpack_from("<8I", data, offset)
-        end, = struct.unpack_from("<I", data, offset + 508)
-        require((magic, tag, end) == (0x0A324655, 0x9E5D5157, 0x0AB16F30), "magic")
-        require(flags == 0x2000 and chip == 0xADA52840, "target")
-        require(total == count and i == num and size == 256, "number/size")
-        require(addr == 0x1000 + len(payload) and addr + size <= 0xD4000,
-                "address, gap, overlap or storage")
-        payload.extend(data[offset + 32:offset + 32 + size])
-    require(USB in payload, "expected 3434:071A descriptor")
-    return f"{count} blocks [0x1000, {0x1000 + len(payload):#x}) sha256={digest}"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from b1fw.uf2 import STOCK, USB, require, verify
 
 
 def selftest():

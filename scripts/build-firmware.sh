@@ -69,3 +69,6 @@ shasum -a 256 "$workspace/zmk/0001-esb-nrf-fix.patch" >> "$dir/zephyr-patched"
 git rev-parse HEAD > "$dir/source-head"
 shasum -a 256 "build/b1pro-071a-$1.uf2" | tee "$dir/sha256"
 tail -6 "$dir/build.log"
+if [[ $1 = sebeolsik390 ]]; then
+  python3 scripts/package-firmware.py --build
+fi

@@ -7,3 +7,8 @@ __pycache__/
 xcuserdata/
 .swiftpm/
 .build/
+*.b1fw
+*.uf2
+*.pem
+*.key
+/desktop/.venv/

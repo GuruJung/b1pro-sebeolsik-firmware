@@ -1,0 +1,11 @@
+{
+  "manufacturer": "Keychron",
+  "model": "B1 Pro",
+  "layout": "ANSI",
+  "variant": "n-version",
+  "usb_vid": "3434",
+  "usb_pid": "071A",
+  "mcu": "nRF52840",
+  "board": "keychron",
+  "shield": "keychron_b1_usn"
+}
