@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      keep_desktop:
+        description: 'Mac·Windows 시험판을 공개 Actions 아티팩트로 30일간 보관 (main 전용)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +27,13 @@ jobs:
       max-parallel: 3
       matrix:
         os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        include:
+          - os: macos-latest
+            installer: build/desktop/darwin-arm64/B1Pro-Firmware-Manager-*-macOS-arm64.dmg
+          - os: macos-15-intel
+            installer: build/desktop/darwin-x86_64/B1Pro-Firmware-Manager-*-macOS-x64.dmg
+          - os: windows-latest
+            installer: build/desktop/win32-amd64/B1Pro-Firmware-Manager-*-Windows-x64.zip
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,3 +79,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/build-firmware-gui.ps1 -SelfTest
+      - name: Keep tested desktop installer
+        id: installer
+        if: github.event_name == 'workflow_dispatch' && inputs.keep_desktop && github.ref == 'refs/heads/main' && matrix.installer != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ matrix.installer }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Record installer link and checksum
+        if: steps.installer.outcome == 'success'
+        shell: pwsh
+        env:
+          DOWNLOAD_URL: ${{ steps.installer.outputs.artifact-url }}
+          SHA256: ${{ steps.installer.outputs.artifact-digest }}
+        run: |
+          @"
+          ### 펌웨어 관리자 시험판 · $env:RUNNER_OS $env:RUNNER_ARCH
+
+          [다운로드]($env:DOWNLOAD_URL) · 30일 보관 · 펌웨어 미포함
+
+          - Commit: $env:GITHUB_SHA
+          - SHA-256: $env:SHA256
+          "@ >> $env:GITHUB_STEP_SUMMARY

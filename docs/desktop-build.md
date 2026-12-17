@@ -31,11 +31,25 @@ python -m unittest discover -s tests/firmware_gui -v
 
 `build\desktop\win32-amd64\`에서 ZIP을 찾는다. 폴더 전체를 풀고 `B1Pro-Firmware-Manager.exe`를 실행한다. 같은 폴더의 `_internal`과 라이선스 자료를 유지한다.
 
+## GitHub Actions에서 시험판 보관
+
+[Checks](https://github.com/GuruJung/b1pro-sebeolsik-firmware/actions/workflows/checks.yml)에서 **Run workflow**를 열고 `main`을 선택한다. 공개 보관 승인을 받은 경우에만 시험판 보관 옵션을 체크한다. 일반 push와 PR, 옵션을 끈 수동 실행은 파일을 업로드하지 않는다.
+
+각 운영체제에서 검사와 패키징을 통과한 파일은 실행 화면의 **Artifacts**에서 30일간 내려받을 수 있다. 공개 저장소이므로 GitHub에 로그인해 저장소를 읽을 수 있는 사람도 다운로드할 수 있다.
+
+| 실행 환경 | 보관하는 파일 |
+|---|---|
+| Mac Apple Silicon | `B1Pro-Firmware-Manager-<버전>-macOS-arm64.dmg` |
+| Mac Intel | `B1Pro-Firmware-Manager-<버전>-macOS-x64.dmg` |
+| Windows x64 | `B1Pro-Firmware-Manager-<버전>-Windows-x64.zip` |
+
+파일은 추가 압축 없이 보관한다. 실행 요약에서 커밋과 SHA-256을 확인한다. 펌웨어와 개인 백업은 포함하지 않는다. 아티팩트는 자동으로 Release에 게시되지 않는다. 정식 배포 시 아래 서명·공증과 실기 검사를 마치고 최종 파일의 SHA-256을 다시 계산한다.
+
 ## 검사 범위
 
 - 자체 검사는 PyInstaller로 생성한 프로그램에 `--selftest`를 전달한다. 저장소 외부의 모듈 검색 경로와 분리된 임시 작업 디렉터리에서 Qt의 offscreen 플러그인을 사용한다. 실제 장치 작업은 수행하지 않는다.
 - Linux에서는 같은 가상 환경에서 `bash scripts/build-firmware-gui.sh --selftest`로 묶음 실행만 검사할 수 있다. Linux용 설치 파일은 만들지 않는다.
-- GitHub Actions는 플랫폼별 단위 검사, macOS 두 아키텍처의 DMG 생성 및 Windows ZIP 생성을 검사한다. 자동으로 파일을 공개하거나 실제 키보드 호환성을 판정하지 않는다.
+- GitHub Actions는 플랫폼별 단위 검사, macOS 두 아키텍처의 DMG 생성 및 Windows ZIP 생성을 검사한다. 실제 키보드 호환성은 별도로 확인한다.
 - 별도 컴퓨터에서 Python 없이 일반 계정으로 앱을 실행한다. 관리자 권한을 요구하지 않는지 확인하고, 승인된 실물에서 백업·설치·복원과 다른 플랫폼에서 만든 백업 호환성을 확인한다.
 
 ## 배포 준비
