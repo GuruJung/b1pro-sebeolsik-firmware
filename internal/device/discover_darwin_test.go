@@ -75,7 +75,7 @@ func TestReadOnlyUnmount(t *testing.T) {
 					t.Fatal("wrong target")
 				}
 				if name == "replaced" {
-					return errChanged
+					return ErrChanged
 				}
 				if name == "cancel" {
 					cancel()

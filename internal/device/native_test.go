@@ -65,11 +65,11 @@ func TestReadSnapshot(t *testing.T) {
 	_, err = readSnapshot(b, func(Boot) error {
 		checks++
 		if checks == 3 {
-			return errChanged
+			return ErrChanged
 		}
 		return nil
 	})
-	if !errors.Is(err, errChanged) {
+	if !errors.Is(err, ErrChanged) {
 		t.Fatal("did not recheck after second read")
 	}
 	for _, size := range []int{0, (2 << 20) + 1} {
@@ -139,11 +139,11 @@ func TestExclusiveWrite(t *testing.T) {
 		err = (Native{}).writeImage(b, image, allow, func(Boot) error {
 			n++
 			if n == at {
-				return errChanged
+				return ErrChanged
 			}
 			return nil
 		})
-		if !errors.Is(err, errChanged) {
+		if !errors.Is(err, ErrChanged) {
 			t.Fatalf("device replacement at %d: %v", at, err)
 		}
 		info, err := os.Stat(filepath.Join(b.Root, "NEW.UF2"))

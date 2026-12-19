@@ -26,7 +26,8 @@ func (n Native) checkCanceled() error {
 }
 
 var (
-	errChanged   = errors.New("부트로더 연결이 변경되었습니다. 처음부터 다시 확인하세요.")
+	// ErrChanged signals a failed device or volume check before any firmware data was sent.
+	ErrChanged   = errors.New("부트로더 연결이 변경되었습니다. 처음부터 다시 확인하세요.")
 	errInfo      = errors.New("부트로더의 nRF52840 보드 정보를 확인할 수 없습니다.")
 	errFile      = errors.New("부트로더 파일의 위치, 종류 또는 크기를 확인하지 못했습니다.")
 	errScan      = errors.New("USB 장치와 드라이브의 연결을 확인할 수 없습니다.")
@@ -103,7 +104,7 @@ func openVolume(path string) (*os.Root, error) {
 	got, err := root.Stat(".")
 	if err != nil || !os.SameFile(fi, got) {
 		root.Close()
-		return nil, errChanged
+		return nil, ErrChanged
 	}
 	return root, nil
 }
@@ -125,7 +126,7 @@ func readFile(path, name string, limit int64) ([]byte, error) {
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(before, opened) || !sameVolume(f, path) {
-		return nil, errChanged
+		return nil, ErrChanged
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(data)) != before.Size() {
@@ -143,7 +144,7 @@ func (n Native) current(b Boot) error {
 		return canceled
 	}
 	if err != nil || len(scan.Keyboards) != 0 || len(scan.Boots) != 1 || scan.Boots[0] != b {
-		return errChanged
+		return ErrChanged
 	}
 	return nil
 }
@@ -180,7 +181,7 @@ func (n Native) Write(b Boot, data []byte, guard func() error) error {
 
 func (n Native) writeImage(b Boot, data []byte, guard func() error, current func(Boot) error) error {
 	if guard == nil {
-		return errChanged
+		return ErrChanged
 	}
 	if err := firmware.Validate(data, false); err != nil {
 		return err
@@ -206,7 +207,7 @@ func (n Native) writeImage(b Boot, data []byte, guard func() error, current func
 	}
 	if !sameVolume(dst, b.Root) {
 		dst.Close()
-		return errChanged
+		return ErrChanged
 	}
 	// USB discovery can take seconds. The backup drive or source may have
 	// disappeared while we pinned the destination volume.

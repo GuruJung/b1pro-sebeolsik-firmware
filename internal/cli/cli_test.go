@@ -68,3 +68,79 @@ func TestMenuAndVerify(t *testing.T) {
 		t.Fatal("non-terminal", code)
 	}
 }
+
+// Drive the real console from the two polling boundaries. No USB discovery.
+type portSwitch struct {
+	device.Device
+	boot   bool
+	writes int
+}
+
+func (d *portSwitch) Scan() (device.Scan, error) {
+	if d.boot {
+		return device.Scan{Boots: []device.Boot{{
+			VID: 0x239a, PID: 0x29, Token: "boot-token", Serial: "SAMPLE123", Port: "boot-port",
+			Root: "virtual-volume", BoardID: "nRF52840-test",
+		}}}, nil
+	}
+	return device.Scan{Keyboards: []device.Keyboard{{
+		VID: 0x3434, PID: 0x071a, Token: "normal-token", Serial: "SAMPLE123", Port: "normal-port",
+	}}}, nil
+}
+func (d *portSwitch) ScanForBoot(device.Keyboard) (device.Scan, error) {
+	d.boot = true
+	return d.Scan()
+}
+func (d *portSwitch) ScanForReturn(device.Boot) (device.Scan, error) {
+	d.boot = false
+	return d.Scan()
+}
+func (d *portSwitch) Write(_ device.Boot, _ []byte, guard func() error) error {
+	if err := guard(); err != nil {
+		return err
+	}
+	d.writes++
+	return nil
+}
+
+func TestPortChangeConsole(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "backup.b1fw")
+	data, err := packagefile.Snapshot(testfixture.Synthetic(2), "nRF52840-test")
+	if err != nil || os.WriteFile(path, data, 0600) != nil {
+		t.Fatal("fixture")
+	}
+	for _, mode := range []string{"menu", "command"} {
+		t.Run(mode, func(t *testing.T) {
+			var out strings.Builder
+			d := &portSwitch{}
+			c := &menu.Console{Context: t.Context(), In: bufio.NewReader(strings.NewReader("3\n1\n")), Out: &out}
+			prompts := 0
+			c.ResetInput = func() error {
+				if d.boot || prompts >= 2 {
+					t.Fatal("unexpected prompt")
+				}
+				prompts++ // Own-backup check, then one write approval.
+				c.In.Reset(strings.NewReader("1\n"))
+				return nil
+			}
+			a := app{Console: c, exeDir: dir, manager: manager.Manager{Device: d}}
+			var code int
+			if mode == "menu" {
+				code = a.interactive()
+			} else {
+				code = a.execute(manager.Request{Action: "restore", Source: path})
+			}
+			output := out.String()
+			if code != 0 || prompts != 2 || d.writes != 1 || strings.Count(output, "복원을 승인") != 1 ||
+				strings.Count(output, "일련번호가 일치") != 4 {
+				t.Fatalf("code %d, prompts %d, writes %d", code, prompts, d.writes)
+			}
+			for _, secret := range []string{"normal-port", "boot-port", "normal-token", "boot-token", "virtual-volume", "SAMPLE123"} {
+				if strings.Contains(output, secret) {
+					t.Fatal("device identifier in console output")
+				}
+			}
+		})
+	}
+}

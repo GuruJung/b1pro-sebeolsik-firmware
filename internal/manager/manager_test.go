@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -18,7 +19,9 @@ import (
 type scenario struct {
 	*simulation
 	source                                   string
-	finalScan                                func()
+	status                                   []string
+	finalScan                                func() error
+	changedOnRead                            Stage
 	stageHook                                func(Stage)
 	approve                                  func(Summary) bool
 	scanHook                                 func(*device.Scan)
@@ -26,6 +29,7 @@ type scenario struct {
 }
 
 func (s *scenario) Status(st Stage, message string) {
+	s.status = append(s.status, message)
 	s.simulation.Status(st, message)
 	if s.stageHook != nil {
 		s.stageHook(st)
@@ -51,6 +55,9 @@ func (s *scenario) Scan() (device.Scan, error) {
 	return v, e
 }
 func (s *scenario) Read(b device.Boot) ([]byte, error) {
+	if s.changedOnRead == s.stage {
+		return nil, device.ErrChanged
+	}
 	if s.readError {
 		return nil, errors.New("private local path")
 	}
@@ -58,7 +65,9 @@ func (s *scenario) Read(b device.Boot) ([]byte, error) {
 }
 func (s *scenario) Write(b device.Boot, data []byte, guard func() error) error {
 	if s.finalScan != nil {
-		s.finalScan()
+		if err := s.finalScan(); err != nil {
+			return err
+		}
 	}
 	if s.interrupt {
 		s.writes++
@@ -95,11 +104,183 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 func TestBackupOnly(t *testing.T) {
-	s, m, r := setup(t, "backup")
-	s.k.Serial = ""
-	s.b.Serial = ""
-	if f := m.Run(t.Context(), r, s); f != nil || s.writes != 0 || s.approvals != 0 || s.saved == "" || s.reads != 1 {
-		t.Fatal(f)
+	for _, mode := range []string{"no serial", "duplicate boot", "both modes"} {
+		t.Run(mode, func(t *testing.T) {
+			s, m, r := setup(t, "backup")
+			if mode == "no serial" {
+				s.k.Serial, s.b.Serial = "", ""
+			} else {
+				s.b.Port = "boot-port"
+				s.scanHook = func(v *device.Scan) {
+					if s.stage != FirstVisit {
+						return
+					}
+					if mode == "duplicate boot" {
+						v.Boots = append(v.Boots, s.b)
+					} else {
+						v.Keyboards = append(v.Keyboards, s.k)
+					}
+				}
+			}
+			f := m.Run(t.Context(), r, s)
+			if s.writes != 0 || s.approvals != 0 {
+				t.Fatal("unexpected approval or write")
+			}
+			if mode == "no serial" {
+				if f != nil || s.saved == "" || s.reads != 1 {
+					t.Fatal(f)
+				}
+			} else if f != changed || s.reads != 0 || s.saved != "" {
+				t.Fatal("accepted ambiguous backup target")
+			}
+		})
+	}
+}
+
+func TestFirstVisitIdentity(t *testing.T) {
+	const serial = "SAMPLE123"
+	for _, tc := range []struct {
+		name, normal, boot             string
+		sameBackup, movedBackup, write bool
+	}{
+		{"normalized", " sample123 ", serial, true, true, true},
+		{"missing normal", "", serial, true, false, false},
+		{"missing boot", serial, "", true, false, false},
+		{"both missing", "", "", true, false, false},
+		{"default", "DEADBEEF", "deadbeef", true, false, false},
+		{"invalid boot", serial, "00000000", true, false, false},
+		{"mismatch", serial, "DIFFERENT123", false, false, false},
+	} {
+		for _, ports := range []struct{ normal, boot string }{
+			{"port-one", "port-one"}, {"port-one", "port-two"}, {"", "port-two"}, {"port-one", ""}, {"", ""},
+		} {
+			for _, action := range []string{"backup", "install", "restore"} {
+				t.Run(action+"/"+tc.name+"/"+ports.normal+"-"+ports.boot, func(t *testing.T) {
+					s, m, r := setup(t, action)
+					s.k.Serial, s.b.Serial = tc.normal, tc.boot
+					s.k.Port, s.b.Port = ports.normal, ports.boot
+					moved := ports.normal != ports.boot
+					allow := tc.write
+					if action == "backup" {
+						allow = tc.sameBackup && !moved || tc.movedBackup && moved
+					}
+					f := m.Run(t.Context(), r, s)
+					out := strings.Join(s.status, "\n")
+					if f != nil {
+						out += f.Message
+					}
+					for _, private := range []string{"port-one", "port-two", serial, "DIFFERENT123", "DEADBEEF", "00000000"} {
+						if strings.Contains(strings.ToUpper(out), strings.ToUpper(private)) {
+							t.Fatal("USB identifier exposed")
+						}
+					}
+					if !allow || ports.normal == "" || ports.boot == "" {
+						if f == nil || f.Code != 3 || s.saved != "" || s.reads != 0 || s.writes != 0 || s.approvals != 0 || strings.Contains(out, "일련번호가 일치") {
+							t.Fatalf("unsafe first visit: %v", f)
+						}
+						return
+					}
+					writes, notices := 1, 4
+					if action == "backup" {
+						writes, notices = 0, 1
+						if p, err := packagefile.Load(s.saved, nil); err != nil || s.reads != 1 || p.BoardID != s.b.BoardID || !bytes.Equal(p.Image, s.data) {
+							t.Fatal("missing or invalid backup", err)
+						}
+					}
+					if !moved {
+						notices = 0
+					}
+					if f != nil || s.writes != writes || s.approvals != writes || strings.Count(out, "일련번호가 일치") != notices {
+						t.Fatalf("failure %v, writes %d, approvals %d, output %s", f, s.writes, s.approvals, out)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestLaterTransitions(t *testing.T) {
+	for _, action := range []string{"install", "restore"} {
+		for _, tc := range []struct {
+			name                    string
+			stage                   Stage
+			change                  func(*device.Scan)
+			code, approvals, writes int
+		}{
+			{"return on new port", Return, func(v *device.Scan) { v.Keyboards[0].Port = "new normal" }, 0, 1, 1},
+			{"return missing port", Return, func(v *device.Scan) { v.Keyboards[0].Port = "" }, 3, 0, 0},
+			{"return missing serial", Return, func(v *device.Scan) { v.Keyboards[0].Serial = "" }, 3, 0, 0},
+			{"return mismatch", Return, func(v *device.Scan) { v.Keyboards[0].Serial = "OTHER9876" }, 3, 0, 0},
+			{"return wrong PID", Return, func(v *device.Scan) { v.Keyboards[0].PID++ }, 3, 0, 0},
+			{"return duplicate", Return, func(v *device.Scan) { v.Keyboards = append(v.Keyboards, v.Keyboards[0]) }, 3, 0, 0},
+			{"second on new port", SecondVisit, func(v *device.Scan) { v.Boots[0].Port = "new boot" }, 0, 1, 1},
+			{"second missing port", SecondVisit, func(v *device.Scan) { v.Boots[0].Port = "" }, 3, 1, 0},
+			{"second default serial", SecondVisit, func(v *device.Scan) { v.Boots[0].Serial = "12345678" }, 3, 1, 0},
+			{"second mismatch", SecondVisit, func(v *device.Scan) { v.Boots[0].Serial = "OTHER9876" }, 3, 1, 0},
+			{"second wrong PID", SecondVisit, func(v *device.Scan) { v.Boots[0].PID++ }, 3, 1, 0},
+			{"second duplicate", SecondVisit, func(v *device.Scan) { v.Boots = append(v.Boots, v.Boots[0]) }, 3, 1, 0},
+			{"reconnect on new port", Info, func(v *device.Scan) { v.Keyboards[0].Port = "new normal" }, 0, 1, 1},
+			{"reconnect missing port", Info, func(v *device.Scan) { v.Keyboards[0].Port = "" }, 8, 1, 1},
+			{"reconnect missing serial", Info, func(v *device.Scan) { v.Keyboards[0].Serial = "" }, 8, 1, 1},
+			{"reconnect mismatch", Info, func(v *device.Scan) { v.Keyboards[0].Serial = "OTHER9876" }, 8, 1, 1},
+			{"reconnect wrong PID", Info, func(v *device.Scan) { v.Keyboards[0].PID++ }, 8, 1, 1},
+			{"reconnect duplicate", Info, func(v *device.Scan) { v.Keyboards = append(v.Keyboards, v.Keyboards[0]) }, 8, 1, 1},
+		} {
+			t.Run(action+"/"+tc.name, func(t *testing.T) {
+				s, m, r := setup(t, action)
+				s.b.Port = "first boot"
+				s.scanHook = func(v *device.Scan) {
+					if s.stage != tc.stage || tc.stage == Info && s.writes == 0 {
+						return
+					}
+					tc.change(v)
+					// Subsequent checks must see the new connection too.
+					if tc.stage == SecondVisit {
+						s.b = v.Boots[0]
+					} else {
+						s.k = v.Keyboards[0]
+					}
+					s.scanHook = nil
+				}
+				f := m.Run(t.Context(), r, s)
+				if (f == nil) != (tc.code == 0) || f != nil && f.Code != tc.code || s.writes != tc.writes || s.approvals != tc.approvals {
+					t.Fatalf("failure %v, writes %d, approvals %d", f, s.writes, s.approvals)
+				}
+			})
+		}
+	}
+}
+
+func TestSameModeReplacement(t *testing.T) {
+	for _, stage := range []Stage{FirstVisit, SecondVisit} {
+		for _, field := range []string{"port", "token", "root"} {
+			t.Run(map[Stage]string{FirstVisit: "first", SecondVisit: "second"}[stage]+"/"+field, func(t *testing.T) {
+				s, m, r := setup(t, "install")
+				s.b.Port = "boot-port"
+				scans := 0
+				s.scanHook = func(v *device.Scan) {
+					if s.stage != stage {
+						return
+					}
+					scans++
+					if scans < 2 {
+						return
+					}
+					b := &v.Boots[0]
+					switch field {
+					case "port":
+						b.Port += "other"
+					case "token":
+						b.Token += "other"
+					case "root":
+						b.Root += "other"
+					}
+				}
+				if f := m.Run(t.Context(), r, s); f != changed || s.writes != 0 || stage == FirstVisit && (s.saved != "" || s.approvals != 0) {
+					t.Fatalf("failure %v, writes %d", f, s.writes)
+				}
+			})
+		}
 	}
 }
 
@@ -159,9 +340,13 @@ func TestFailClosed(t *testing.T) {
 		{"boot only", 3, func(s *scenario) { s.stage = FirstVisit }},
 		{"ambiguous", 3, func(s *scenario) { s.scanHook = func(v *device.Scan) { v.Keyboards = append(v.Keyboards, s.k) } }},
 		{"boot backup", 5, func(s *scenario) { s.bootVolume = true }},
+		{"first read replacement", 3, func(s *scenario) { s.changedOnRead = FirstVisit }},
+		{"second read replacement", 3, func(s *scenario) { s.changedOnRead = SecondVisit }},
+		{"pre-transfer replacement", 3, func(s *scenario) { s.finalScan = func() error { return device.ErrChanged } }},
 		{"read failed", 5, func(s *scenario) { s.readError = true }},
 		{"incomplete", 5, func(s *scenario) { s.data = s.data[:512] }},
 		{"cancel", 6, func(s *scenario) { s.approve = func(Summary) bool { return false } }},
+		{"move while approving", 3, func(s *scenario) { s.approve = func(Summary) bool { s.k.Port += "other"; return true } }},
 		{"replace while approving", 3, func(s *scenario) { s.approve = func(Summary) bool { s.k.Token = "swapped"; return true } }},
 		{"normal timeout", 7, func(s *scenario) {
 			s.scanHook = func(v *device.Scan) {
@@ -197,6 +382,7 @@ func TestFailClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m, r := setup(t, "install")
+			s.b.Port = "boot-port"
 			tc.change(s)
 			f := m.Run(t.Context(), r, s)
 			if f == nil || f.Code != tc.code || s.writes != map[bool]int{true: 1}[tc.code == 8] {
@@ -250,7 +436,14 @@ func TestChangeAfterApproval(t *testing.T) {
 					cancel()
 				}
 			}
-			if f := m.Run(ctx, r, s); f == nil || s.writes != 0 || s.approvals != 1 {
+			f := m.Run(ctx, r, s)
+			if name == "port" {
+				if f != nil || s.writes != 1 || s.approvals != 1 {
+					t.Fatalf("%v wrote %d", f, s.writes)
+				}
+				return
+			}
+			if f == nil || s.writes != 0 || s.approvals != 1 {
 				t.Fatalf("%v wrote %d", f, s.writes)
 			}
 		})
@@ -272,7 +465,8 @@ func TestFilesRemovedDuringFinalDeviceCheck(t *testing.T) {
 				action = "restore"
 			}
 			s, m, r := setup(t, action)
-			s.finalScan = func() {
+			s.b.Port = "second-port"
+			s.finalScan = func() error {
 				path := s.source
 				if op == "install-backup" {
 					path = s.saved
@@ -280,6 +474,7 @@ func TestFilesRemovedDuringFinalDeviceCheck(t *testing.T) {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
+				return nil
 			}
 			if f := m.Run(t.Context(), r, s); f != fileChanged || s.writes != 0 || s.approvals != 1 {
 				t.Fatalf("%v wrote %d", f, s.writes)
@@ -337,8 +532,7 @@ func TestWaitDuringEject(t *testing.T) {
 
 type transferFailure struct {
 	*scenario
-	err    error
-	status []string
+	err error
 }
 
 func (d *transferFailure) Write(b device.Boot, data []byte, guard func() error) error {
@@ -347,15 +541,12 @@ func (d *transferFailure) Write(b device.Boot, data []byte, guard func() error) 
 	}
 	return d.err
 }
-func (d *transferFailure) Status(st Stage, msg string) {
-	d.status = append(d.status, msg)
-	d.scenario.Status(st, msg)
-}
 func TestUncertainTransferChecksUSBWithoutRetry(t *testing.T) {
 	for _, op := range []string{"install", "restore"} {
 		for _, cause := range []error{device.ErrTransfer, device.ErrSync, device.ErrClose} {
 			for _, state := range []string{"returned", "missing", "swapped"} {
 				s, m, r := setup(t, op)
+				s.b.Port = "second-port"
 				d := &transferFailure{scenario: s, err: cause}
 				m.Device = d
 				s.unplug = state == "missing"

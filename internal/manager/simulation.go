@@ -51,6 +51,10 @@ func (s *simulation) Write(b device.Boot, data []byte, guard func() error) error
 	return nil
 }
 func (s *simulation) Status(stage Stage, _ string) {
+	// Information such as a port change does not trigger a mode switch.
+	if stage == Info {
+		return
+	}
 	if stage == FirstVisit || stage == SecondVisit {
 		s.b.Token += "*"
 	}
@@ -84,6 +88,7 @@ func SelfTest() error {
 		return err
 	}
 	s := newSimulation()
+	s.b.Port = "boot-port"
 	original := s.data
 	m := Manager{Device: s, Key: pub}
 	if f := m.Run(context.Background(), Request{"install", path, dir}, s); f != nil {

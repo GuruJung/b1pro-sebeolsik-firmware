@@ -23,7 +23,7 @@ type Failure struct {
 func (f *Failure) Error() string { return f.Message }
 
 var (
-	changed     = &Failure{3, "기기 또는 USB 위치가 바뀌었거나 대상을 확인할 수 없습니다. 한 대만 연결하고 처음부터 다시 시도하세요."}
+	changed     = &Failure{3, "같은 키보드의 USB 연결을 확인할 수 없습니다. 한 대만 연결하고 처음부터 다시 시도하세요."}
 	canceled    = &Failure{6, "승인하지 않았거나 취소했습니다. 펌웨어를 기록하지 않았습니다."}
 	timeout     = &Failure{7, "연결 대기 시간이 지났습니다. 케이블과 스위치를 확인하고 처음부터 다시 시도하세요."}
 	uncertain   = &Failure{8, "기록 결과를 확인할 수 없습니다. 자동 재시도하지 않습니다. 기록 중에는 케이블을 유지하세요. 정상 모드로 돌아오지 않으면 제조사 복구 안내를 확인하세요."}
@@ -115,6 +115,26 @@ func (m Manager) wait(ctx context.Context, limit time.Duration, scanDevice func(
 	}
 	return timeout
 }
+
+// Only a mode transition may change ports. Within a visit the entire
+// Keyboard or Boot must still match, including its connection token.
+func matchesTransition(k device.Keyboard, b device.Boot, writing bool) bool {
+	if k.Port == "" || b.Port == "" {
+		return false
+	}
+	normal, boot := device.SerialID(k.Serial), device.SerialID(b.Serial)
+	if normal == "" || boot == "" {
+		return !writing && k.Port == b.Port
+	}
+	return normal == boot
+}
+
+func reportPortChange(ui UI, k device.Keyboard, b device.Boot) {
+	if k.Port != b.Port {
+		ui.Status(Info, "USB 포트가 바뀌었지만 일련번호가 일치해 계속 진행합니다.")
+	}
+}
+
 func (m Manager) boot(ctx context.Context, k device.Keyboard, writing bool) (b device.Boot, fail *Failure) {
 	scan := m.Device.Scan
 	if poller, ok := m.Device.(interface {
@@ -130,9 +150,8 @@ func (m Manager) boot(ctx context.Context, k device.Keyboard, writing bool) (b d
 			return false, changed
 		}
 		b = s.Boots[0]
-		a, id := device.SerialID(k.Serial), device.SerialID(b.Serial)
-		if b.Token == "" || b.Port != k.Port || b.Root == "" || b.BoardID == "" || b.VID == 0 || b.PID == 0 ||
-			(writing && (id == "" || id != a)) || (a != "" && id != "" && a != id) {
+		if b.Token == "" || b.Root == "" || b.BoardID == "" || b.VID == 0 || b.PID == 0 ||
+			!matchesTransition(k, b, writing) {
 			return false, changed
 		}
 		return true, nil
@@ -155,7 +174,8 @@ func (m Manager) normal(ctx context.Context, previous device.Keyboard, b device.
 			return false, changed
 		}
 		k = s.Keyboards[0]
-		if k.Port != previous.Port || k.VID != previous.VID || k.PID != previous.PID || k.Token == "" || device.SerialID(k.Serial) != device.SerialID(previous.Serial) {
+		if k.VID != previous.VID || k.PID != previous.PID || k.Token == "" ||
+			!matchesTransition(k, b, true) || device.SerialID(k.Serial) != device.SerialID(previous.Serial) {
 			return false, changed
 		}
 		return true, nil
@@ -193,7 +213,7 @@ func (m Manager) guideReturn(ctx context.Context, first device.Boot, writing boo
 			guide = "자동 마운트 해제를 확인하지 못했습니다. 디스크 유틸리티에서 이 키보드의 NRF52BOOT가 마운트돼 있으면 마운트 해제하세요. 해제를 확인한 뒤에만 다음 단계로 진행하세요."
 		}
 	}
-	guide += "\nUSB 케이블을 5초간 뺐다가 같은 포트에 다시 연결하세요."
+	guide += "\nUSB 케이블을 5초간 뺐다가 다시 연결하세요. 같은 포트를 권장합니다."
 	if writing {
 		guide += " 일반 모드로 돌아오면 최종 확인 화면이 표시됩니다."
 	} else {
@@ -218,7 +238,7 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		ui.Status(Info, "[1/2] Keychron B1 Pro ANSI · 3434:071A 확인")
 	}
 	if writing && device.SerialID(k.Serial) == "" {
-		return &Failure{3, "기기의 고유 USB 일련번호를 확인할 수 없어 기록할 수 없습니다."}
+		return &Failure{3, "유효한 USB 일련번호를 확인할 수 없습니다. 연결을 확인하고 처음부터 다시 시도하세요."}
 	}
 	var src *packagefile.Package
 	if writing {
@@ -260,19 +280,22 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	if fail != nil {
 		return fail
 	}
+	if r.Action == "restore" && first.BoardID != src.BoardID {
+		return changed
+	}
+	reportPortChange(ui, k, first)
 	var saved string
 	var snapshot []byte
-	if r.Action == "restore" {
-		if first.BoardID != src.BoardID {
-			return changed
-		}
-	} else {
+	if r.Action != "restore" {
 		if !m.safeFolder(first, folder) {
 			return &Failure{5, "백업 위치가 바뀌었거나 부트로더 드라이브입니다."}
 		}
 		current, err := m.Device.Read(first)
 		if ctx.Err() != nil {
 			return canceled
+		}
+		if err == device.ErrChanged {
+			return changed
 		}
 		if err != nil {
 			return &Failure{5, "CURRENT.UF2를 두 번 동일하게 읽지 못했습니다. 백업을 중단합니다."}
@@ -306,6 +329,7 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	if fail != nil {
 		return fail
 	}
+	reportPortChange(ui, returned, first)
 	// Only reach the approval prompt after a verified normal-mode reconnection.
 	if ctx.Err() != nil || !ui.Confirm(Summary{r, src, saved}) || ctx.Err() != nil {
 		return canceled
@@ -321,6 +345,7 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	if second.BoardID != first.BoardID || second.VID != first.VID || second.PID != first.PID {
 		return changed
 	}
+	reportPortChange(ui, returned, second)
 	if r.Action == "install" {
 		if !m.safeFolder(second, folder) {
 			return changed
@@ -328,6 +353,9 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		raw, err := m.Device.Read(second)
 		if ctx.Err() != nil {
 			return canceled
+		}
+		if err == device.ErrChanged {
+			return changed
 		}
 		if err != nil {
 			return &Failure{5, "현재 펌웨어를 다시 읽지 못했습니다."}
@@ -375,6 +403,8 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	// Write only from validated memory. Never retry even on a short write.
 	transferErr := m.Device.Write(second, approved.Image, guard)
 	switch transferErr {
+	case device.ErrChanged:
+		return changed
 	case fileChanged:
 		return fileChanged
 	case context.Canceled:
@@ -386,10 +416,12 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	default:
 		return uncertain
 	}
-	if _, f := m.normal(ctx, returned, second, 60*time.Second); f != nil {
+	reconnected, f := m.normal(ctx, returned, second, 60*time.Second)
+	if f != nil {
 		ui.Status(Info, "같은 키보드의 USB 재연결을 확인할 수 없습니다.")
 		return uncertain
 	}
+	reportPortChange(ui, reconnected, second)
 	if transferErr != nil {
 		msg := "같은 키보드의 USB 재연결을 확인했습니다. "
 		if transferErr == device.ErrSync {

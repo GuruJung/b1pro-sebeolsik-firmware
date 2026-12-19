@@ -26,7 +26,7 @@ func (n Native) UnmountReadOnly(ctx context.Context, b Boot) (bool, error) {
 func unmountReadOnly(ctx context.Context, b Boot, current func(Boot) error,
 	detach func(context.Context, string) error, detached func(string) bool) (bool, error) {
 	if ctx.Err() != nil || current(b) != nil {
-		return false, errChanged
+		return false, ErrChanged
 	}
 	if b.Root != "/Volumes/NRF52BOOT" || b.Serial == "" {
 		return false, nil
