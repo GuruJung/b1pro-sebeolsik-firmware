@@ -72,10 +72,17 @@ func Describe(p *packagefile.Package) string {
 	}
 	detail := "개발용 · 설치 불가"
 	switch p.Kind {
-	case "release":
-		detail = "세벌식 390 · 배포자 서명 확인 · 빌드 " + p.Commit
-	case "backup":
+	case packagefile.Release:
+		detail = "배포자 서명 확인 · 빌드 " + p.Commit
+	case packagefile.Backup:
 		detail = "개인 백업 · 출처 미인증 · " + Display(p.BoardID)
+	}
+	switch p.Variant {
+	case packagefile.Classic:
+		detail = "세벌식 390 기존판 · Launcher 지원\n" + detail
+	case packagefile.Standalone:
+		detail = "세벌식 390 배포판 · Launcher 미지원\n" +
+			"배포판은 기본 키맵만 사용합니다. 저장된 Launcher 사용자 배정과 매크로를 적용하지 않으며 공장 초기화 때도 지우지 않습니다.\n" + detail
 	}
 	return fmt.Sprintf("%s\n버전 %s · %s\n사양 및 무결성 검사 통과 · SHA-256(패키지) %x", detail, version, p.CreatedAt, p.Digest)
 }
@@ -100,7 +107,7 @@ func (c *Console) Confirm(s manager.Summary) bool {
 	} else {
 		fmt.Fprintln(c.Out, "백업 완료 ·", c.FileLabel(s.BackupPath))
 	}
-	fmt.Fprintln(c.Out, "키맵과 Bluetooth 페어링이 사라질 수 있습니다. 다시 부트로더에 진입하면 자동 기록합니다.")
+	fmt.Fprintln(c.Out, "백업에는 앱 코드만 담깁니다. 설치·복원 중 키맵과 Bluetooth 페어링이 사라질 수 있습니다. 다시 부트로더에 진입하면 자동 기록합니다.")
 	return c.yes(action + " 승인하시겠습니까?")
 }
 

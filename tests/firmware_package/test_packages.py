@@ -1,4 +1,6 @@
+from contextlib import chdir
 import copy
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import os
@@ -7,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -131,31 +134,152 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             uf2.application(bad)
 
+    def test_variants(self):
+        for kind, key in (("release", self.key), ("development", None)):
+            for variant in (manifest.CLASSIC, manifest.STANDALONE):
+                data = package.create(self.image, kind, self.metadata, key, variant=variant)
+                info = package.validate(data, kind, self.key.public_key()).info
+                self.assertEqual(info["firmware"]["variant"], variant)
+                self.assertEqual(info["device"]["variant"], "n-version")
+            for variant in (manifest.SNAPSHOT, "unknown"):
+                with self.assertRaises(ValueError):
+                    package.create(self.image, kind, self.metadata, key, variant=variant)
+        info = self.validate(self.data).info
+        sig = self.key.sign(manifest.encode(info))
+        info["firmware"]["variant"] = manifest.STANDALONE
+        with self.assertRaisesRegex(ValueError, "서명"):
+            self.validate(package.archive(manifest.encode(info), self.image, sig))
+        full = synthetic()
+        backup = package.validate(package.snapshot(full, "test"), "backup").info
+        for variant in (manifest.CLASSIC, manifest.STANDALONE, "unknown"):
+            backup["firmware"]["variant"] = variant
+            with self.assertRaises(ValueError):
+                package.validate(package.archive(manifest.encode(backup), full), "backup")
+
     def test_build_cli(self):
         root = Path(__file__).resolve().parents[2]
         script = root / "scripts/package-firmware.py"
+        with patch.object(sys, "path", [str(root / "tests/unit"), *sys.path]):
+            from firmware_audit_test import audit, build_fixture
+
         with TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            build = work / "build"
-            target = build / "sebeolsik390"
-            target.mkdir(parents=True)
-            image = build / "b1pro-071a-sebeolsik390.uf2"
-            image.write_bytes(self.image)
-            (target / "zmk.uf2").write_bytes(self.image)
-            (target / "source-head").write_bytes(subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=root))
-            (target / "sha256").write_text(self.validate(self.data).info["integrity"]["sha256"])
-            (target / ".config").write_text("CONFIG_B1_SEBEOL=y\nCONFIG_SHIELD_KEYCHRON_B1_US_N=y\n")
+            build = Path(tmp) / "build"
             env = dict(os.environ, B1FW_SIGNING_KEY="")
             env["GIT_DIR"] = subprocess.check_output(
                 ["git", "rev-parse", "--absolute-git-dir"], cwd=root, text=True).strip()
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root)
+
             def invoke(*args):
                 return subprocess.run([sys.executable, script, *args], cwd=tmp, env=env,
                                       capture_output=True)
-            result = invoke("--build")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            info = package.load(image.with_suffix(".b1fw"), "development").info
-            self.assertEqual(image.with_suffix(".manifest.json").read_bytes(), manifest.encode(info))
-            self.assertNotEqual(invoke("--legacy", image).returncode, 0)
-            (target / ".config").write_text("CONFIG_B1_LANG_PROBE=y")
-            self.assertNotEqual(invoke("--build").returncode, 0)
+
+            def fixture(target, payload):
+                directory = build / target
+                directory.mkdir(parents=True)
+                image = build / f"b1pro-071a-{target}.uf2"
+                image.write_bytes(payload)
+                config = ("CONFIG_B1_SEBEOL=y\nCONFIG_SHIELD_KEYCHRON_B1_US_N=y\n"
+                          "CONFIG_USB_DEVICE_VID=0x3434\nCONFIG_USB_DEVICE_PID=0x071a\n"
+                          "# CONFIG_B1_LANG_PROBE is not set\n")
+                if target == "standalone":
+                    config += "# CONFIG_ZMK_LAUNCHER is not set\nCONFIG_USB_HID_DEVICE_COUNT=1\n"
+                else:
+                    config += "CONFIG_ZMK_LAUNCHER=y\nCONFIG_USB_HID_DEVICE_COUNT=2\n"
+                files = {"source-head": head, "source-status": b"dirty\n",
+                         "sha256": f"{sha256(payload).hexdigest()}  build/{image.name}\n".encode(),
+                         ".config": config.encode(), "zmk.uf2": payload}
+                if target == "standalone":
+                    # Exercise the full unsigned audit with only rights review pending.
+                    with chdir(tmp), patch.dict(os.environ, env):
+                        registry, _ = build_fixture(files)
+                        registry["components"]["libgcc"]["approved"] = False
+                        audit.REGISTRY.write_bytes(audit.canonical(registry))
+                    return image
+                for name, data in files.items():
+                    (directory / name).write_bytes(data)
+                record = "".join(f"{sha256(data).hexdigest()}  {name}\n" for name, data in files.items())
+                (directory / "build-record.sha256").write_bytes(record.encode())
+                return image
+
+            classic = fixture("sebeolsik390", self.image)
+            standalone = fixture("standalone", synthetic(7, 512))
+            for flag, image, variant in (("--build", classic, manifest.CLASSIC),
+                                         ("--standalone", standalone, manifest.STANDALONE)):
+                result = invoke(flag)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if flag == "--standalone":
+                    self.assertIn(b"review pending libgcc", result.stdout)
+                info = package.load(image.with_suffix(".b1fw"), "development").info
+                self.assertEqual(info["firmware"]["variant"], variant)
+                self.assertEqual(image.with_suffix(".manifest.json").read_bytes(), manifest.encode(info))
+                self.assertNotEqual(invoke("--legacy", image).returncode, 0)
+            # Reject aliases of either output before replacing the other file.
+            for suffix in (".b1fw", ".manifest.json"):
+                source, dest = classic.with_suffix(suffix), standalone.with_suffix(suffix)
+                original = source.read_bytes()
+                dest.unlink()
+                for link in (dest.hardlink_to, dest.symlink_to):
+                    with self.subTest(output=suffix, link=link.__name__):
+                        try:
+                            link(source)
+                        except OSError:
+                            if os.name == "nt" and link == dest.symlink_to:
+                                continue  # Windows symlinks may require developer mode.
+                            raise
+                        result = invoke("--standalone")
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(b"Unsafe output", result.stderr)
+                        self.assertEqual(source.read_bytes(), original)
+                        dest.unlink()
+            directory = build / "standalone"
+            for name, message in (("zmk.elf", b"Missing"), ("zmk.map", b"Mismatched")):
+                with self.subTest(evidence=name):
+                    path = directory / name
+                    previous = path.read_bytes()
+                    if name == "zmk.elf":
+                        path.unlink()
+                    else:
+                        path.write_bytes(previous + b"\nother build\n")
+                    result = invoke("--standalone")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                    self.assertFalse(standalone.with_suffix(".b1fw").exists())
+                    self.assertFalse(standalone.with_suffix(".manifest.json").exists())
+                    path.write_bytes(previous)
+            self.assertNotEqual(invoke("--build", "--standalone").returncode, 0)
+            for name in (".config", "sha256", "build-record.sha256", "zmk.uf2"):
+                left, right = build / "sebeolsik390" / name, build / "standalone" / name
+                a, b = left.read_bytes(), right.read_bytes()
+                left.write_bytes(b)
+                right.write_bytes(a)
+                for flag in ("--build", "--standalone"):
+                    with self.subTest(flag=flag, swapped=name):
+                        self.assertNotEqual(invoke(flag).returncode, 0)
+                left.write_bytes(a)
+                right.write_bytes(b)
+            # A matching record cannot authorize the wrong target's configuration.
+            config, record = directory / ".config", directory / "build-record.sha256"
+            old, before = config.read_bytes(), record.read_bytes()
+            wrong = (build / "sebeolsik390/.config").read_bytes()
+            config.write_bytes(wrong)
+            record.write_bytes(before.replace(sha256(old).hexdigest().encode(),
+                                              sha256(wrong).hexdigest().encode()))
+            result = invoke("--standalone")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"CONFIG_ZMK_LAUNCHER", result.stderr)
+            config.write_bytes(old)
+            record.write_bytes(before)
+            # A dirty build must fail before trying to open a signing key.
+            env["B1FW_SIGNING_KEY"] = str(build / "missing-test-key")
+            for flag in ("--build", "--standalone"):
+                result = invoke(flag)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("다시 빌드".encode(), result.stderr)
+            env["B1FW_SIGNING_KEY"] = ""
+            (directory / "inventory.json").unlink()
+            sidecars = [standalone.with_suffix(ext) for ext in (".audit.json", ".notices.txt")]
+            for path in sidecars:
+                path.write_text("stale")
+            self.assertNotEqual(invoke("--standalone").returncode, 0)
+            for path in sidecars:
+                self.assertFalse(path.exists())

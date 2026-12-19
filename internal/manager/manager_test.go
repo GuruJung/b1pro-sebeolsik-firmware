@@ -432,3 +432,58 @@ func TestReadOnlyReturnGuide(t *testing.T) {
 		}
 	}
 }
+
+func TestStandaloneInstall(t *testing.T) {
+	for _, mode := range []string{"approved", "cancel", "device changed"} {
+		t.Run(mode, func(t *testing.T) {
+			s, m, r := setup(t, "install")
+			pub, priv, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Key = pub
+			data := packagefile.TestRelease(testfixture.Synthetic(3), priv, packagefile.Standalone)
+			if err := os.WriteFile(s.source, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			prompted := false
+			s.approve = func(summary Summary) bool {
+				prompted = true
+				if summary.Package.Variant != packagefile.Standalone || summary.BackupPath == "" {
+					t.Fatal("lost variant or backup")
+				}
+				if mode == "device changed" {
+					s.k.Token = "other"
+				}
+				return mode != "cancel"
+			}
+			f := m.Run(t.Context(), r, s)
+			if !prompted || (mode == "approved" && (f != nil || s.approvals != 1 || s.writes != 1)) || (mode != "approved" && (f == nil || s.writes != 0)) {
+				t.Fatalf("prompt %t, failure %v, writes %d", prompted, f, s.writes)
+			}
+		})
+	}
+}
+
+func TestPythonCompatibility(t *testing.T) {
+	dir := os.Getenv("B1FW_COMPAT")
+	if dir == "" {
+		t.Skip("run package compatibility script")
+	}
+	key, err := os.ReadFile(filepath.Join(dir, "test.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"renamed-development", "invalid-unknown", "invalid-snapshot", "invalid-sebeolsik390-standalone", "invalid-backup"} {
+		action := "install"
+		if name == "invalid-backup" {
+			action = "restore"
+		}
+		s, m, r := setup(t, action)
+		m.Key = key
+		r.Source = filepath.Join(dir, name+".b1fw")
+		if f := m.Run(t.Context(), r, s); f == nil || f.Code != 4 || s.approvals != 0 || s.writes != 0 || s.reads != 0 {
+			t.Fatalf("%s: %v", name, f)
+		}
+	}
+}

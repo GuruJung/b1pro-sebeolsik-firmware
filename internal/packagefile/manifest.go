@@ -21,12 +21,15 @@ var (
 	commit  = regexp.MustCompile("^[a-f0-9]{40}$")
 )
 
-// Read only origin metadata; regenerate every other field from trusted
+// Read only the variant and origin metadata; regenerate every other field from trusted
 // constants and validated blocks. Byte equality rejects missing/extra fields,
 // duplicate keys, noncanonical JSON, and booleans masquerading as integers.
 func parseManifest(raw, image []byte) (*Package, error) {
 	var meta struct {
-		Kind   string `json:"package_type"`
+		Kind     string `json:"package_type"`
+		Firmware struct {
+			Variant string `json:"variant"`
+		} `json:"firmware"`
 		Backup struct {
 			BoardID   string `json:"board_id"`
 			CreatedAt string `json:"created_at"`
@@ -40,7 +43,7 @@ func parseManifest(raw, image []byte) (*Package, error) {
 	if json.Unmarshal(raw, &meta) != nil {
 		return nil, invalid
 	}
-	p := &Package{Kind: meta.Kind, Image: image}
+	p := &Package{Kind: meta.Kind, Variant: meta.Firmware.Variant, Image: image}
 	if p.Kind == Backup {
 		p.BoardID, p.CreatedAt = meta.Backup.BoardID, meta.Backup.CreatedAt
 	} else {
@@ -81,16 +84,16 @@ func (p *Package) manifest() ([]byte, error) {
 		},
 	}
 	var v *string
-	var name, variant string
+	var name string
 	switch p.Kind {
 	case Backup:
-		if !boardID.MatchString(p.BoardID) || strings.TrimSpace(p.BoardID) == "" {
+		if p.Variant != SnapshotVariant || !boardID.MatchString(p.BoardID) || strings.TrimSpace(p.BoardID) == "" {
 			return nil, invalid
 		}
-		name, variant = "B1 Pro Backup", "snapshot"
+		name = "B1 Pro Backup"
 		m["backup"] = map[string]string{"board_id": p.BoardID, "created_at": p.CreatedAt, "source": "CURRENT.UF2"}
 	case Release, Development:
-		if !commit.MatchString(p.Commit) {
+		if (p.Variant != Classic && p.Variant != Standalone) || !commit.MatchString(p.Commit) {
 			return nil, invalid
 		}
 		if p.Version != "" {
@@ -99,13 +102,13 @@ func (p *Package) manifest() ([]byte, error) {
 			}
 			v = &p.Version
 		}
-		name, variant = "B1 Pro Sebeolsik 390", "sebeolsik390"
+		name = "B1 Pro Sebeolsik 390"
 		m["build"] = map[string]any{"source_commit": p.Commit, "created_at": p.CreatedAt, "version": v}
 	default:
 		return nil, invalid
 	}
 	m["firmware"] = map[string]any{
-		"name": name, "version": v, "variant": variant, "format": "UF2",
+		"name": name, "version": v, "variant": p.Variant, "format": "UF2",
 		"family_id": fmt.Sprintf("0x%08X", firmware.Family),
 	}
 	var raw bytes.Buffer

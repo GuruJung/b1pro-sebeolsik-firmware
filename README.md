@@ -4,7 +4,7 @@
 
 Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌식 390**으로 한글을 쓸 수 있습니다. iPad에는 별도 앱이 필요 없습니다. 평소처럼 **Caps Lock**이나 **Shift+Space**로 한영을 전환하세요.
 
-**현재 배포 상태** — Keychron과 별개로 개발한 비공식 프로젝트입니다. Mac·Windows용 **B1 Pro 펌웨어 관리자 CLI 0.6.0**은 시험판입니다. 세벌식 펌웨어는 [재배포 권한을 확인할 때까지](docs/firmware-redistribution.md) 공개하지 않습니다.
+**현재 배포 상태** — Keychron과 별개로 개발한 비공식 프로젝트입니다. Mac·Windows용 **B1 Pro 펌웨어 관리자 CLI 0.7.0**은 시험판입니다. 세벌식 펌웨어는 [재배포 권한을 확인할 때까지](docs/firmware-redistribution.md) 공개하지 않습니다.
 
 **Mac용 관리자는 Apple Developer ID 서명과 공증 없이 ZIP으로 배포할 예정입니다.** macOS가 처음 실행할 때 차단할 수 있으므로 [Mac에서 처음 실행하기](#mac에서-처음-실행하기)를 먼저 읽어 주세요.
 
@@ -38,6 +38,19 @@ Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌�
 
 **ID가 다르거나 확인되지 않으면 설치하지 마세요.** 사용 대상은 iPadOS 26이며, 키보드는 Bluetooth, USB, 2.4GHz 연결을 지원하도록 설계했습니다.
 
+### 어떤 펌웨어를 선택하나요?
+
+두 판 모두 세벌식 390 변환과 한영 전환 방법이 같습니다. 아래 실물 시험 기록은 **기존판**에 해당합니다. 배포판은 현재 개발 중이며 실제 설치와 복원은 검증하지 않았습니다.
+
+| 판 | 키맵과 기능 |
+|---|---|
+| 기존판 | Keychron Launcher와 저장한 키맵·매크로를 사용합니다. 직접 지정한 키가 우선합니다. |
+| 배포판(standalone) | Launcher 연결 없이 기본 배열로 동작합니다. 키로 포인터를 움직이거나 클릭·스크롤할 수 없습니다. 연결한 기기에 마우스가 표시될 수 있습니다. |
+
+**배포판에서 공장 초기화를 해도 Launcher 키맵과 매크로가 남습니다.** 기존판으로 돌아가면 이전 배정이 다시 작동할 수 있습니다. 배포판 초기화로 개인 설정을 지웠다고 판단하지 마세요. 두 판은 아래의 Esc 역할과 연결 시 영어 요청 설정을 공유합니다. 어느 판에서든 초기화를 완료하면 두 설정이 꺼집니다.
+
+배포판의 **Fn+X+L**은 기능키 열을 바꿉니다. Fn을 누른 상태에서 X와 L을 0.5초 안에 누르고 세 키를 3초간 유지하세요. Mac과 Win에 따로 저장됩니다. Win 위치에서 **Fn+Win**을 3초간 눌러 바꾼 Win 키 잠금도 재부팅 뒤 유지됩니다. 변경 시 배터리 표시등이 초록 두 번(켜짐), 빨강 두 번(꺼짐), 파랑 세 번(저장 실패) 깜박입니다. 배포판 초기화 시 두 배열은 기본값으로 돌아가고 잠금이 풀립니다.
+
 ### Mac에서 처음 실행하기
 
 인터넷에서 받은 `b1fw`를 처음 열 때 macOS가 개발자나 악성 소프트웨어 여부를 확인할 수 없다는 경고를 표시할 수 있습니다. **ad hoc 서명**은 개발자의 신원을 증명하지 않습니다. 관리자가 펌웨어 파일(`.b1fw`)에 적용하는 Ed25519 서명 검사와 macOS의 실행 파일(`b1fw`) 검사는 별개입니다.
@@ -54,7 +67,7 @@ Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌�
 
 macOS 13 이상에서는 [위 절차](#mac에서-처음-실행하기)에 따라 `b1fw`를 실행하세요. Windows 10·11 x64에서는 ZIP을 풀고 `b1fw.exe`를 실행하세요. 두 버전 모두 한국어 숫자 메뉴를 제공합니다. 펌웨어 설치에는 관리자에 등록된 배포자 공개키가 필요하며, 공개키가 없는 이전 시험판은 설치를 차단합니다.
 
-**Mac과 071A 한 대에서 설치와 복원 후 코드를 확인했습니다.** 두 작업 모두 동기화 오류로 종료 코드 8이 나왔습니다. 별도 읽기 검사에서 시험본의 변경과 원본 복원을 확인했습니다. 코드 8이 나오면 다시 기록하지 말고 [복구 안내](docs/recovery.md)와 [실물 시험 기록](docs/release-checks.md)을 확인하세요. 아래는 서명된 펌웨어와 이를 지원하는 관리자가 준비된 뒤의 사용 순서입니다.
+**Mac과 071A 한 대에서 설치와 복원 후 코드를 확인했습니다.** 두 작업 모두 동기화 오류로 종료 코드 8이 나왔습니다. 별도 읽기 검사에서 시험본의 변경과 원본 복원을 확인했습니다. 코드 8이 나오면 다시 기록하지 말고 [복구 안내](docs/recovery.md)와 [실물 시험 기록](docs/release-checks.md)을 확인하세요. 아래는 서명된 펌웨어와 이를 지원하는 관리자가 준비된 뒤의 사용 순서입니다. 배포판은 CLI 0.7.0부터 인식합니다. 설치 승인 전에 표시되는 판과 Launcher 지원 여부를 확인하세요.
 
 1. [제조사 복구 절차](https://www.keychron.com/blogs/archived/how-to-use-the-launcher-web-app-or-manually-flash-firmware-for-your-b-pro-series-keyboard)를 확인하고 키맵을 별도로 보관하세요. 키맵과 Bluetooth 페어링은 펌웨어 백업에 포함되지 않으며 업데이트 중 사라질 수 있습니다.
 2. 설치 파일(`.b1fw`)을 실행 파일 옆에 놓고 **2. 세벌식 펌웨어 설치**에서 번호로 고르세요. **1. 현재 펌웨어 백업**만 따로 할 수도 있습니다.
@@ -158,7 +171,7 @@ USB 케이블을 빼고 Bluetooth 모드에서 **Fn과 연결할 기기의 번�
 
 **Fn 단축키가 작동하지 않아요.**
 
-Keychron Launcher에서 같은 키에 직접 지정한 기능이 우선합니다. 충돌하는 조합만 사용할 수 없으므로 해당 키 배정을 확인하세요.
+기존판에서는 Keychron Launcher에서 같은 키에 직접 지정한 기능이 우선합니다. 충돌하는 조합만 사용할 수 없으므로 해당 키 배정을 확인하세요.
 
 **원래 펌웨어로 돌아갈 수 있나요?**
 
@@ -183,6 +196,7 @@ iPadOS 26.7.3에서 [11번째 설치본 `ea6c362`](https://github.com/GuruJung/b
 |---|---|
 | 세벌식 390 조합 및 두벌식 키 변환 | [변환 코어](core/src/sebeol.c) |
 | 키 입력 처리, 단축키, 연결별 상태, 설정 표시등 | [ZMK 어댑터](firmware/zmk/adapter.c) · [표시등 제어](firmware/zmk/feedback.inc) |
+| 배포판 소스 생성과 전용 설정, 의존성 검사 | [배포판](firmware/standalone) · [의존성 목록](firmware/dependencies.json) · [감사 도구](scripts/firmware_audit.py) |
 | 펌웨어 관리자 CLI, 작업 순서, USB 장치 확인 | [명령어](internal/cli) · [메뉴](internal/menu) · [작업 제어](internal/manager) · [장치 처리](internal/device) |
 | 펌웨어 파일, 기기 사양, 서명 검사 | [Go 검증기](internal/packagefile) · [UF2 처리](internal/firmware) · [Python 빌드 도구](b1fw) · [패키지 형식과 서명 절차](docs/firmware-package.md) |
 | 빌드와 검증 | [스크립트](scripts) · [자동 테스트](tests) · [입력 실험 도구](tools) |
@@ -227,7 +241,9 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 Apple Silicon Mac에서 [개발 환경 준비](docs/setup.md)를 마친 뒤 실행합니다. 별도 체크아웃을 사용한다면 해당 경로에 맞게 `.local` 의존성과 가상 머신의 공유 폴더를 준비하세요.
 
 ```bash
+unset B1FW_SIGNING_KEY
 bash scripts/build-firmware.sh sebeolsik390
+bash scripts/build-firmware.sh standalone
 bash scripts/build-firmware.sh baseline
 ```
 
@@ -236,6 +252,8 @@ bash scripts/build-firmware.sh baseline
 | `build/b1pro-071a-sebeolsik390.uf2` | 세벌식 펌웨어 이미지 |
 | `build/b1pro-071a-sebeolsik390.manifest.json` | 대상 기기, 주소 범위, 크기, SHA-256, 소스 커밋 등 빌드 정보 |
 | `build/b1pro-071a-sebeolsik390.b1fw` | 이미지와 명세를 묶은 관리자용 패키지 |
+| `build/b1pro-071a-standalone` 뒤에 `.uf2`, `.manifest.json`, `.b1fw` | Launcher 없는 배포판의 이미지, 명세, 개발용 패키지 |
+| `build/standalone/review.json` | 빌드별 의존성 검사와 공개 보류 사유 |
 | `build/b1pro-071a-baseline.uf2` | 공개 소스를 다시 빌드한 비교용 이미지 |
 | `.local/recovery/stock-071a.uf2` | 환경 준비 단계에서 받은 제조사 복구 이미지 |
 
@@ -299,8 +317,8 @@ bash scripts/eval.sh
 
 - 키보드는 표준 HID(사람이 사용하는 입력 장치의 통신 규격)로 키 입력을 보냅니다. 세벌식 모드의 Caps Lock과 Shift+Space는 모두 Shift 없이 Caps Lock을 한 번 눌렀다 뗀 것으로 전달합니다.
 - 영어 동기화에 쓰는 `LANG2`는 iPad에 영어 입력을 요청하는 키 신호입니다. 수동 동기화 순서는 **대기 문자 확정 → LANG2 누름·해제 → 50ms → 왼쪽 Ctrl 누름 → 30ms → Ctrl 해제 → 50ms → Esc 누름·해제**입니다. 시간은 직전 전송이 끝난 시점부터의 최소 간격입니다. 연결 시 자동 요청은 대기 후 LANG2만 보냅니다.
-- Cmd·Ctrl·Alt 조합, 기존 Fn 키 배정과 Launcher 사용자 설정을 우선합니다. 다른 키를 먼저 누른 상태의 Esc는 기존 조합으로 전달합니다. 전송 오류로 기본 모드에 복귀할 때는 펌웨어가 누른 키를 해제합니다. 연결 대상이 바뀌면 이전 대상의 대기 입력을 새 기기에 보내지 않습니다.
+- Cmd·Ctrl·Alt 조합, 기존 Fn 키 배정과 기존판의 Launcher 사용자 설정을 우선합니다. 다른 키를 먼저 누른 상태의 Esc는 기존 조합으로 전달합니다. 전송 오류로 기본 모드에 복귀할 때는 펌웨어가 누른 키를 해제합니다. 연결 대상이 바뀌면 이전 대상의 대기 입력을 새 기기에 보내지 않습니다.
 
 ### 공개 범위와 라이선스
 
-자체 코드의 라이선스는 아직 정하지 않았습니다. [참고 설정의 MIT 고지](firmware/zmk/config/LICENSE.reference)는 해당 자료에 적용됩니다. 타사 코드와 바이너리의 배포 조건은 [펌웨어 재배포 검토](docs/firmware-redistribution.md)과 [CLI 배포 문서](docs/desktop-build.md) 및 ZIP의 `THIRD-PARTY-NOTICES.txt`를 확인하세요. 공개 커밋, 로그와 이슈에는 개인 키맵, 입력 기록, 장치 백업, 페어링 정보나 인증 정보를 남기지 마세요.
+권리를 보유한 자체 작성 부분에는 [MIT License](LICENSE)를 적용합니다. 범위는 `core/`, `firmware/`, `cmd/b1fw/`, `internal/`, `b1fw/`와 관련 빌드·패키지·검증 코드입니다. 외부 자료와 생성된 타사 코드, 결합한 이미지 전체에는 일괄 적용되지 않습니다. [참고 설정의 MIT 고지](firmware/zmk/config/LICENSE.reference)는 해당 자료에 적용됩니다. 타사 코드와 바이너리의 배포 조건은 [펌웨어 재배포 검토](docs/firmware-redistribution.md)와 [CLI 배포 문서](docs/desktop-build.md) 및 ZIP의 `THIRD-PARTY-NOTICES.txt`를 확인하세요. 공개 커밋, 로그와 이슈에는 개인 키맵, 입력 기록, 장치 백업, 페어링 정보나 인증 정보를 남기지 마세요.

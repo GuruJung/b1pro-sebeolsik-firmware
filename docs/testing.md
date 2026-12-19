@@ -5,7 +5,15 @@
 - `bash scripts/smoke.sh`는 외부 의존성 없이 C 단위 검사와 대표 문자열, 타깃 설정, 잘못된 UF2 샘플을 검사한다. Mac에 Clang과 Python 3이 필요하다.
 - `bash scripts/test-core.sh --sanitize`는 ASan·UBSan, Native 키와 modifier 전수 조합, 무작위 10만 이벤트를 실행한다. `bash scripts/test-reference.sh --all`은 94개 위치, 11,172자, 음절 경계 등 540건과 대표 9개를 libhangul로 검증한다.
 - `bash scripts/test-hid.sh --all`은 Zephyr native_posix_64에서 제조사 hid.c, hid_listener.c, 이벤트 관리자를 직접 사용한다. 변환 모듈 유무에 따른 Native의 6키 및 7키 보고서를 바이트 단위로 비교한다. Shift, 한영 탭, 키 해제, 사용자 지정 Fn, 대상 변경, 포화와 전송 오류도 검사한다. 엔드포인트, 프로필, 키맵은 시험 대역이다. 실제 무선 큐 소비와 타이밍은 검증하지 않는다.
-- `bash scripts/eval.sh`는 위의 핵심 검사, 환경, Mac 도구 빌드, 가상 iPad 대조, 펌웨어 두 종류와 UF2 전 블록을 확인한다. 호스트와 컨테이너 계열 작업만 병렬로 실행한다. 같은 디렉터리를 사용하는 별도 명령은 동시에 실행하지 않는다. 빌드를 개별 실행하려면 `bash scripts/build-firmware.sh baseline`, `bash scripts/build-firmware.sh sebeolsik390`, `bash scripts/verify-uf2.sh --all` 순이다.
+- `bash scripts/eval.sh`는 위의 핵심 검사, 환경, Mac 도구 빌드, 가상 iPad 대조, 네 대상의 펌웨어와 UF2 전 블록을 확인한다. 배포자 키 환경을 제거하고 각 작업을 1,800초로 제한한다. 호스트와 컨테이너 계열 작업만 병렬로 실행한다. 같은 디렉터리를 사용하는 별도 명령은 동시에 실행하지 않는다. 개별 빌드 순서는 [개발 환경](setup.md#대상별-빌드)을 따른다.
+
+## 두 판의 회귀 검사
+
+- `test-hid.sh --all`은 OFF·ON·PROBE·STANDALONE의 Native 보고서와 두 판의 공통 설정 네 조합을 대조한다. 배포판 전용 설정 여덟 조합, 유지 시간·취소·저장 실패·초기화, 합성 Launcher 데이터 보존을 확인한다.
+- `verify-uf2.sh --all`은 순정 복구 이미지와 baseline·sebeolsik390·standalone·lang-probe를 확인한다. 맵 주소로 UF2에서 USB와 Bluetooth의 보고서 기술자(각 197바이트)를 읽어 기존 11번째 이미지와 대조한다. Launcher 전용 기술자(34바이트)는 배포판에 없어야 한다.
+- `python3 tests/unit/firmware_audit_test.py`는 임시 폴더의 합성 자료만 쓴다. 같은 고지의 재생성, 키맵·오버레이·헤더·링커 입력의 변경과 증거 누락, 다른 파일을 가리키는 출력 링크, 잘못된 콜백 구현, 금지 경로 재유입, 실패 후 과거 결과 무효화를 검사한다. 이 성공으로 실제 배포 승인이 내려지지 않는다.
+- 기존판의 작업 전 기준은 `e53e8f0`의 동일 고정 도구와 SHA-256 `00b258b65f5900ead3532d6223ac291db5021190336c5655afd852dc51e4b6f5`다. 두 번의 기존판 빌드가 이 값과 일치하고 배포판 출력 및 캐시와 섞이지 않는지 확인한다. 생성 규칙이나 코어가 바뀌면 두 판 모두 재검사한다.
+- 배포판에서 Launcher를 이용하는 실물 확인표를 실행하지 않는다. 초기화 후 보존은 합성 데이터로 검증한다. 별도 승인한 실기에서는 일반 USB 인터페이스, 마우스 오동작 유무, Mac/Win 기능키, 잠금과 재부팅, 미디어·동시 키 해제, 기존 Bluetooth 프로필 왕복과 iPad 입력, 코드 백업·설치·복원·사후 읽기를 각각 판정한다.
 
 ## 가상 iPad
 
@@ -63,7 +71,7 @@ B1 Pro를 Mac에 유선 연결하고 Mac 입력 소스를 ABC로 둔다. 전용 
 | kkf | Rk | 까 |
 | kfX 뒤 ⌫ | rkqt 뒤 ⌫ | 갑 |
 
-추가로 Caps Lock 한 번, Shift+Space 길게, Ctrl+Space, Fn+Caps 교정, 빠른 연타와 느린 쌍자음, 재연결과 절전, 다른 BLE 프로필로 전환 시 입력 유출 여부를 확인한다. USB, 세 BLE 프로필, 2.4GHz, Mac/Win, Fn, Launcher 키맵 보존, 배터리·LED, NKRO, 부트로더 복귀는 각자 별도 실기 확인 항목이다. 문제가 생기면 변경을 멈추고 복구 버전과 기존 설정 기록을 먼저 대조한다.
+추가로 Caps Lock 한 번, Shift+Space 길게, Ctrl+Space, Fn+Caps 교정, 빠른 연타와 느린 쌍자음, 재연결과 절전, 다른 BLE 프로필로 전환 시 입력 유출 여부를 확인한다. USB, 세 BLE 프로필, 2.4GHz, Mac/Win, Fn, 기존판 Launcher 키맵 보존, 배터리·LED, NKRO, 부트로더 복귀는 각자 별도 실기 확인 항목이다. 문제가 생기면 변경을 멈추고 복구 버전과 기존 설정 기록을 먼저 대조한다.
 
 ### 순정에서 영어로 돌아갈 때 자모가 분리되는 경우
 

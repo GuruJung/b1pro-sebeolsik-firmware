@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 set(CONFIG_APPLICATION_DEFINED_SYSCALL true)
 set(Z /workspace/zmk/app)
+if(B1_ROUTER STREQUAL "STANDALONE")
+  set(Z /out/standalone/app)
+endif()
 list(APPEND DTS_ROOT ${Z})
 list(APPEND SYSCALL_INCLUDE_DIRS ${Z}/include)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
@@ -13,7 +16,12 @@ target_sources(app PRIVATE main.c ${Z}/src/hid.c ${Z}/src/event_manager.c
 if(B1_ROUTER)
   zephyr_link_libraries(-Wl,--wrap=zmk_endpoints_send_report -Wl,--wrap=zmk_hid_keyboard_clear)
   target_compile_definitions(app PRIVATE B1_TEST B1_ROUTER)
-  if(B1_ROUTER STREQUAL "PROBE")
+  if(B1_ROUTER STREQUAL "STANDALONE")
+    target_compile_definitions(app PRIVATE B1_STANDALONE)
+    target_include_directories(app PRIVATE /project/firmware/standalone)
+    target_sources(app PRIVATE /project/firmware/standalone/controls.c
+                               /project/firmware/standalone/reject.c)
+  elseif(B1_ROUTER STREQUAL "PROBE")
     target_compile_definitions(app PRIVATE CONFIG_B1_LANG_PROBE=1)
   endif()
   target_sources(app PRIVATE ${Z}/src/events/usb_conn_state_changed.c

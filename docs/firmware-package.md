@@ -7,6 +7,10 @@
 - backup은 같은 Board-ID 및 사양으로 제한하고 앱 코드 전 영역을 요구한다. 개인 백업의 출처를 인증하지 못하므로 사용자가 직접 만든 파일만 허용한다. 해시와 파일을 함께 바꾸는 공격을 막지 못한다.
 - 일반 UF2는 512바이트 블록당 256바이트를 담고 0x1000부터 연속이어야 한다. CURRENT.UF2는 두 번 읽어 대조하고 전체 코드 구간 [0x1000, 0xD4000)을 확보한다. 헤더와 패딩을 다시 만들고 코드 외 영역은 버린다. Family ID 0xADA52840, 071A 디스크립터, 초기 스택과 리셋 벡터를 확인한다. 다른 블록 체계나 일부 영역만 제공하는 부트로더는 거부한다.
 
+### 판과 용도
+
+`device.variant`는 항상 `n-version`이다. `firmware.variant`는 release와 development에서 기존판 `sebeolsik390` 또는 배포판 `sebeolsik390-standalone`이다. backup은 `snapshot`만 허용한다. CLI 0.7.0 이전 관리자는 배포판을 거부한다. 파일명 변경으로 판이나 용도가 바뀌지 않는다. 기존판과 백업은 양방향 v1 호환을 유지한다.
+
 ### 071A에서 확인한 읽기 전용 형식
 
 실물의 `CURRENT.UF2`는 Family ID `0x239A0029`와 주소 구간 `[0x1000, 0xEA000)`을 사용했다. 이 조합은 읽기 전용 스냅샷에서만 3,728개 블록 전체의 ID와 주소가 일치하는 경우 허용한다. 071A 디스크립터와 실행 벡터를 검증하고 `0xD4000`부터는 버린다. 저장용 UF2는 기존 `0xADA52840`으로 다시 구성한다. 설치·복원 패키지 내부에는 다른 ID를 허용하지 않는다.
@@ -36,12 +40,16 @@ OpenSSL 3을 사용한다. 비밀키는 암호화되지 않은 PKCS#8 PEM이므�
 
 ```bash
 # 키 없이 실행하면 development 패키지를 만든다.
+unset B1FW_SIGNING_KEY
+bash scripts/build-firmware.sh standalone
 bash scripts/build-firmware.sh sebeolsik390
 # 확인된 소스와 깨끗한 체크아웃에서만 서명한다.
 B1FW_SIGNING_KEY="$HOME/.b1pro-release.pem" bash scripts/build-firmware.sh sebeolsik390
 # 기존 11번째 설치본은 기록된 파일 해시와 일치할 때만 변환할 수 있다.
 B1FW_SIGNING_KEY="$HOME/.b1pro-release.pem" python3 scripts/package-firmware.py --legacy .local/previous.uf2
 ```
+
+빌드 후 기존판은 `--build`, 배포판은 `--standalone`으로 `scripts/package-firmware.py`를 호출한다. `--legacy`는 기존판 과거 이미지 전용이다. 배포판은 현재 [의존성 검토](firmware-redistribution.md)가 끝나지 않아 서명이 차단된다. 시험용 실물 설치가 필요하다면 먼저 권리 근거와 별도 승인 절차를 재검토한다. 고지는 패키지 외부에 제공한다.
 
 산출물은 build/ 아래에 둔다. 서명용 키를 Docker, 공개 CI, 시험용 가상 장치로 넘기지 않는다. CLI는 development 패키지의 검사만 허용한다. 단독 UF2는 기록할 수 없다. [재배포 권한](firmware-redistribution.md)과 실기 검증이 확보되기 전에는 공개하지 않는다.
 

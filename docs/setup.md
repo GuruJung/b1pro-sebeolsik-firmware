@@ -21,6 +21,21 @@ bash scripts/build-firmware.sh baseline
 
 프로필이 이미 실행 중이면 현재 체크아웃 경로가 VM에 공유되는지 먼저 확인한다. 준비한 작업 트리 외부의 체크아웃은 해당 경로도 공유한 별도 프로필에서 `B1_DOCKER_CONTEXT`로 선택할 수 있다. 프로젝트 디렉터리만 VM에 공유한다. 인터넷 연결은 의존성 준비에 필요하다. 이후 펌웨어 빌드는 격리된 컨테이너에서 실행한다.
 
+## 대상별 빌드
+
+서명 키 없이 아래 명령을 순서대로 실행한다. 각 명령은 별도 `build/<대상>/`과 VM 내부 `build/b1-<대상>/`을 사용한다. 배포판은 `build/standalone/app/`에서 생성한 앱을 읽기 전용으로 마운트한다. 원본 트리나 생성 결과를 직접 수정하지 않는다.
+
+```bash
+unset B1FW_SIGNING_KEY
+bash scripts/build-firmware.sh sebeolsik390
+bash scripts/build-firmware.sh standalone
+bash scripts/build-firmware.sh sebeolsik390
+bash scripts/build-firmware.sh lang-probe
+bash scripts/verify-uf2.sh --all
+```
+
+마지막 검사는 설치 순서에서 만든 `baseline`과 복구 이미지도 읽는다. `lang-probe`는 언어키 실험용이다. 두 세벌식 빌드의 UF2와 개발용 패키지는 [빌드 산출물](../README.md#펌웨어-빌드)을 참조한다. [검사 절차](testing.md)에 따라 기존판 이미지가 분리 전 기준과 같은지 비교한다.
+
 ## 복구와 안전
 
 공식 [Keychron B Pro 안내](https://www.keychron.com/blogs/archived/how-to-use-the-launcher-web-app-or-manually-flash-firmware-for-your-b-pro-series-keyboard)의 3434:071A ANSI 항목을 기준으로 한다. `.local/recovery/stock-071a.uf2`는 2025-08-22 v1.0.0이다. 출처 URL은 scripts/prepare.sh에 고정했다. 전체 크기는 435200바이트이며 주소는 [0x1000, 0x36200)이다.

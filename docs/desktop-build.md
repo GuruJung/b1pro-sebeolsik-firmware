@@ -1,6 +1,6 @@
 # B1 Pro 펌웨어 관리자 CLI 빌드와 배포
 
-`b1fw` 0.6.0은 시험판입니다. 사용자에게는 실행 파일 한 개와 라이선스 고지를 담은 ZIP을 제공합니다. 사용자는 Go나 Python을 설치할 필요가 없습니다. 사용 순서는 [펌웨어 관리자 사용 방법](firmware-manager.md)을 참고하세요.
+`b1fw` 0.7.0은 시험판입니다. 사용자에게는 실행 파일 한 개와 라이선스 고지를 담은 ZIP을 제공합니다. 사용자는 Go나 Python을 설치할 필요가 없습니다. 사용 순서는 [펌웨어 관리자 사용 방법](firmware-manager.md)을 참고하세요.
 
 ## Mac에서 관리자만 직접 빌드하기
 
@@ -61,13 +61,13 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 
 ## 산출물과 자체 검사
 
-빌드 스크립트는 `CGO_ENABLED=0`과 `-trimpath`로 컴파일합니다. `build/cli/`에 생성되는 ZIP에는 아래 실행 파일과 Go 및 실제 링크된 모듈의 라이선스 고지 `THIRD-PARTY-NOTICES.txt`만 들어갑니다. 펌웨어, 서명용 개인키, 백업은 포함하지 않습니다.
+빌드 스크립트는 `CGO_ENABLED=0`과 `-trimpath`로 컴파일합니다. `build/cli/`에 생성되는 ZIP에는 아래 실행 파일, 자체 코드의 MIT 고지 `LICENSE`와 Go 및 실제 링크된 모듈의 라이선스 고지 `THIRD-PARTY-NOTICES.txt`만 들어갑니다. 펌웨어, 서명용 개인키, 백업은 포함하지 않습니다.
 
 | 대상 | ZIP | 실행 파일 |
 |---|---|---|
-| macOS 13 이상 Apple Silicon | `b1fw-0.6.0-macos-arm64.zip` | `b1fw` |
-| macOS 13 이상 Intel | `b1fw-0.6.0-macos-amd64.zip` | `b1fw` |
-| Windows 10·11 x64 | `b1fw-0.6.0-windows-amd64.zip` | `b1fw.exe` |
+| macOS 13 이상 Apple Silicon | `b1fw-0.7.0-macos-arm64.zip` | `b1fw` |
+| macOS 13 이상 Intel | `b1fw-0.7.0-macos-amd64.zip` | `b1fw` |
+| Windows 10·11 x64 | `b1fw-0.7.0-windows-amd64.zip` | `b1fw.exe` |
 
 자체 검사 옵션은 ZIP에서 실행 파일을 임시 폴더로 풀고 Mac 실행 권한을 복원합니다. 외부 런타임을 검색하지 않도록 PATH를 비운 뒤 `version`, `help`, `--selftest`를 실행합니다. 자체 검사는 모의 장치로 설치와 복원을 확인하며 실제 USB 기기를 조회하거나 기록하지 않습니다.
 
@@ -80,7 +80,7 @@ Mac용 관리자는 **Developer ID 서명과 Apple 공증 없이** Apple Silicon
    ```bash
    codesign -dv --verbose=4 build/cli/b1fw
    codesign --verify --strict --verbose=2 build/cli/b1fw
-   shasum -a 256 build/cli/b1fw-0.6.0-macos-arm64.zip
+   shasum -a 256 build/cli/b1fw-0.7.0-macos-arm64.zip
    ```
 
 2. `Signature=adhoc`이면 ad hoc 서명, `code object is not signed at all`이면 코드 서명이 없는 빌드입니다. 서명이 없으면 위 검증도 실패합니다. 서명이 있는데 검증에 실패한 파일은 배포하지 마세요. 검증을 통과해도 Gatekeeper 허용 여부는 별개입니다.

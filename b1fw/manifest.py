@@ -11,6 +11,9 @@ DEVICE = json.loads((Path(__file__).with_name("profiles") / "b1pro-071a.json").r
 RELEASE = "release"
 BACKUP = "backup"
 DEVELOPMENT = "development"
+CLASSIC = "sebeolsik390"
+STANDALONE = "sebeolsik390-standalone"
+SNAPSHOT = "snapshot"
 
 
 def timestamp():
@@ -21,9 +24,12 @@ def encode(obj):
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
-def describe(image, kind, metadata):
+def describe(image, kind, metadata, *, variant=None):
     backup = kind == BACKUP
     uf2.require(kind in (BACKUP, RELEASE, DEVELOPMENT), "kind")
+    if variant is None:
+        variant = SNAPSHOT if backup else CLASSIC
+    uf2.require(variant == SNAPSHOT if backup else variant in (CLASSIC, STANDALONE), "variant")
     payload = uf2.application(image, backup=backup)
     created = metadata["created_at"]
     datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
@@ -46,7 +52,7 @@ def describe(image, kind, metadata):
         "device": DEVICE,
         "firmware": {
             "name": "B1 Pro Backup" if backup else "B1 Pro Sebeolsik 390",
-            "version": version, "variant": "snapshot" if backup else "sebeolsik390",
+            "version": version, "variant": variant,
             "format": "UF2", "family_id": f"0x{uf2.FAMILY:08X}",
         },
         "memory": {

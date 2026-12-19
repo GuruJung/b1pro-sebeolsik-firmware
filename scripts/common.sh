@@ -19,11 +19,19 @@ check_pins() {
   done
 }
 in_builder() {
+  local mounts=()
+  if [[ ${standalone_app:-n} = y ]]; then
+    # Mask the original app on every project, reference and west mount.
+    local app="$PWD/build/standalone/app"
+    mounts=(-v "$app:/workspace/zmk/app:ro"
+            -v "$app:/ref/workspace/firmware/zmk/app:ro"
+            -v "$app:/project/.local/sources/usjis/workspace/firmware/zmk/app:ro")
+  fi
   docker run --rm --network none --platform linux/amd64 --cpus=4 \
     --user "$(id -u):$(id -g)" --env HOME=/workspace/.home \
     -e ZEPHYR_BASE=/workspace/zephyr -e SOURCE_DATE_EPOCH=1788514815 \
     -v "$workspace:/workspace" -v "$ref:/ref:ro" \
     -v "$PWD:/project:ro" -v "$PWD/build:/out" \
     -v "$PWD/firmware/zmk:/workspace/config:ro" -w /workspace \
-    "$image" bash -euo pipefail -c "$1" bash "${@:2}"
+    ${mounts[@]+"${mounts[@]}"} "$image" bash -euo pipefail -c "$1" bash "${@:2}"
 }

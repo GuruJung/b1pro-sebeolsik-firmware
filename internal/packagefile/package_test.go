@@ -27,7 +27,7 @@ func build(t *testing.T) ([]byte, ed25519.PrivateKey) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return TestRelease(image, key), key
+	return TestRelease(image, key, Classic), key
 }
 
 func TestSignedManifest(t *testing.T) {
@@ -60,6 +60,8 @@ func TestSignedManifest(t *testing.T) {
 	reject(raw, image, sig[:63])
 	reject(raw, image, bytes.Repeat([]byte{1}, 64))
 	for _, patch := range [][2]string{
+		{`"sebeolsik390"`, `"other"`}, {`"sebeolsik390"`, `"snapshot"`},
+		{`"n-version"`, `"sebeolsik390-standalone"`},
 		{`"071A"`, `"0711"`}, {`"ANSI"`, `"ISO"`}, {`"nRF52840"`, `"nRF52833"`},
 		{`"schema_version":1`, `"schema_version":2`},
 		{`"block_count":2`, `"block_count":true`}, {`"version":null`, `"version":""`},

@@ -18,18 +18,21 @@ import (
 )
 
 const (
-	Release     = "release"
-	Development = "development"
-	Backup      = "backup"
-	MaxSize     = firmware.MaxSize + 16384
+	Release         = "release"
+	Development     = "development"
+	Backup          = "backup"
+	Classic         = "sebeolsik390"
+	Standalone      = "sebeolsik390-standalone"
+	SnapshotVariant = "snapshot"
+	MaxSize         = firmware.MaxSize + 16384
 )
 
 var invalid = errors.New("패키지 형식, 기기 사양 또는 무결성 검사를 통과하지 못했습니다. 원본 .b1fw 파일을 확인하세요.")
 
 type Package struct {
-	Kind, BoardID, Version, CreatedAt, Commit string
-	Image                                     []byte
-	Digest                                    [sha256.Size]byte
+	Kind, Variant, BoardID, Version, CreatedAt, Commit string
+	Image                                              []byte
+	Digest                                             [sha256.Size]byte
 }
 
 func PublicKey() ed25519.PublicKey {
@@ -45,7 +48,7 @@ func Snapshot(raw []byte, board string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := Package{Kind: Backup, BoardID: board, Image: image, CreatedAt: time.Now().UTC().Format(timestamp)}
+	p := Package{Kind: Backup, Variant: SnapshotVariant, BoardID: board, Image: image, CreatedAt: time.Now().UTC().Format(timestamp)}
 	data, err := p.manifest()
 	if err != nil {
 		return nil, err
@@ -55,8 +58,8 @@ func Snapshot(raw []byte, board string) ([]byte, error) {
 
 // TestRelease generates a signed in-memory fixture for the simulated device.
 // The key is supplied by the self-test and never added to the trust store.
-func TestRelease(image []byte, key ed25519.PrivateKey) []byte {
-	p := Package{Kind: Release, Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedAt: "2026-12-17T00:00:00Z", Image: image}
+func TestRelease(image []byte, key ed25519.PrivateKey, variant string) []byte {
+	p := Package{Kind: Release, Variant: variant, Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedAt: "2026-12-17T00:00:00Z", Image: image}
 	data, err := p.manifest()
 	if err != nil || len(key) != ed25519.PrivateKeySize {
 		return nil

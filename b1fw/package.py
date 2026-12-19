@@ -34,8 +34,8 @@ def archive(raw, image, sig=None):
     return stream.getvalue()
 
 
-def create(image, kind, metadata, signer=None):
-    raw = manifest.encode(manifest.describe(image, kind, metadata))
+def create(image, kind, metadata, signer=None, *, variant=None):
+    raw = manifest.encode(manifest.describe(image, kind, metadata, variant=variant))
     uf2.require((signer is not None) == (kind == RELEASE), "signing mode")
     return archive(raw, image, signer.sign(raw) if signer else None)
 
@@ -64,7 +64,8 @@ def _read(data, kind):
         sig = src.read(SIGNATURE) if kind == RELEASE else None
     uf2.require(data == archive(raw, image, sig), "unexpected ZIP structure")
     info = json.loads(raw.decode("utf-8"))
-    expected = manifest.describe(image, kind, info["backup" if kind == BACKUP else "build"])
+    expected = manifest.describe(image, kind, info["backup" if kind == BACKUP else "build"],
+                                 variant=info["firmware"]["variant"])
     # Exact encoding also rejects duplicate keys, booleans in numeric fields and extra fields.
     uf2.require(raw == manifest.encode(expected), "manifest")
     return Package(image, expected), raw, sig

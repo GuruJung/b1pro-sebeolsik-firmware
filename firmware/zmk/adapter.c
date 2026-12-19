@@ -13,6 +13,9 @@
 #include <dt-bindings/zmk/hid_usage_pages.h>
 #include "sebeol.h"
 #include "b1_controls.h"
+#ifdef B1_STANDALONE
+#include "controls.h"
+#endif
 
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
@@ -38,7 +41,9 @@ static atomic_val_t retry_ble_epoch;
 static void retry_release(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(recovery, retry_release);
 /* One bit per layer pair and shortcut. Kept in RAM for debug probes. */
+#if !defined(B1_STANDALONE) || defined(B1_TEST)
 volatile uint8_t b1_launcher_conflicts;
+#endif
 static K_MUTEX_DEFINE(lock);
 static void idle(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(pending, idle);
@@ -99,6 +104,9 @@ static void schedule_phase(enum b1_phase phase) {
 /* A disconnect can occur without an endpoint change (same BLE slot).
  * The callback cannot lock the input router. Wake the worker to recheck. */
 static void ble_disconnected(int index) {
+#ifdef B1_STANDALONE
+    b1_controls_cancel();
+#endif
     atomic_inc(&ble_epoch);
     atomic_cas(&retiring_index,index,-1);
     k_work_reschedule(&timer_work,K_NO_WAIT);
@@ -168,6 +176,9 @@ static void purge_generated(void) {
 }
 
 static void clear_outgoing(void) {
+#ifdef B1_STANDALONE
+    b1_controls_cancel();
+#endif
     cancel_start();
     purge_generated();
     disarm();
@@ -491,12 +502,14 @@ static bool shortcut(uint8_t pos, enum fn_slot slot, uint8_t usage) {
     bool available=fn && base && fn->behavior_dev && base->behavior_dev &&
            !strcmp(fn->behavior_dev,"TRANS") && !strcmp(base->behavior_dev,"KEY_PRESS") &&
            base->param1 == ZMK_HID_USAGE(HID_USAGE_KEY, usage);
+#if !defined(B1_STANDALONE) || defined(B1_TEST)
     uint8_t bit=BIT(2*slot+(layer==3));
     if (available) b1_launcher_conflicts &= ~bit;
     else {
         b1_launcher_conflicts |= bit;
         printk("B1 Launcher conflict: layer %u position %u disabled\n",layer,pos);
     }
+#endif
     return available;
 }
 
@@ -513,7 +526,6 @@ static bool is_press(const zmk_event_t *eh) {
 }
 
 /* NVS access runs in the delayed work handler, never the scan callback. */
-#ifndef B1_TEST
 #include <zephyr/settings/settings.h>
 #define B1_RECORD "b1sebeol/options"
 void b1_feedback(enum b1_color color);
@@ -540,12 +552,6 @@ static int persist(const uint8_t *record) {
 }
 
 static int erase_options(void) { return settings_delete(B1_RECORD); }
-#else
-extern int erase_options(void);
-extern void b1_feedback(enum b1_color color);
-extern int persist(const uint8_t *record);
-extern uint8_t b1_load(void);
-#endif
 
 void __real_zmk_factory_recover(void);
 static bool resetting;
@@ -566,9 +572,24 @@ void __wrap_zmk_factory_recover(void) {
         b1_encode(0,record);
         err=persist(record);
     }
+#ifdef B1_STANDALONE
+    /* Do not start the vendor success indicator or clear pairings when
+     * storage cannot be reset. Re-read whichever records survived. */
+    if ((err && erase_options()) || b1_controls_reset()) {
+        k_mutex_lock(&lock,K_FOREVER);
+        resetting=false;
+        options=b1_load();
+        k_mutex_unlock(&lock);
+        b1_feedback(B1_BLUE);
+        printk("B1: standalone reset failed\n");
+        return;
+    }
+    __real_zmk_factory_recover();
+#else
     __real_zmk_factory_recover();
     if (err && erase_options())
         printk("B1: cannot clear saved settings during factory recovery\n");
+#endif
 }
 
 #ifdef B1_TEST
@@ -696,6 +717,9 @@ static bool intercept(unsigned pos, bool down) {
 }
 
 bool b1_position_drop(int pos, bool down) {
+#ifdef B1_STANDALONE
+    if ((pos == POS_FN && !down) || (pos >= 77 && pos <= 79)) b1_controls_cancel();
+#endif
     if (!enabled || pos<0 || pos>=KEY_COUNT) return false;
     if (down) atomic_inc(&presses);
     k_mutex_lock(&lock,K_FOREVER);
@@ -787,6 +811,9 @@ static int handle(const zmk_event_t *eh) {
         if (target!=ZMK_TRANSPORT_USB) return ZMK_EV_EVENT_BUBBLE;
         enum usb_dc_status_code status=zmk_usb_get_status();
         if (!zmk_usb_is_hid_ready()) {
+#ifdef B1_STANDALONE
+            b1_controls_cancel();
+#endif
             disarm();
             prefix=false;
             if (status==USB_DC_SUSPEND && retries) usb_release_on_resume=true;
@@ -805,6 +832,9 @@ static int handle(const zmk_event_t *eh) {
     const struct zmk_activity_state_changed *activity = as_zmk_activity_state_changed(eh);
     if (activity) {
         if (activity->state == ZMK_ACTIVITY_SLEEP) {
+#ifdef B1_STANDALONE
+            b1_controls_cancel();
+#endif
             cancel_start();
             disarm();
             prefix = false;
@@ -963,6 +993,9 @@ static int init_router(const struct device *unused) {
     ARG_UNUSED(unused);
     sebeol_init(&state);
     options = b1_load();
+#ifdef B1_STANDALONE
+    b1_controls_load();
+#endif
     bool before=false;
 #ifndef B1_TEST
     extern const struct zmk_listener zmk_listener_keymap;

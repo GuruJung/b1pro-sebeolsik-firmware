@@ -22,26 +22,67 @@ extern void b1_test_step(void);
 extern uint8_t b1_test_options(void);
 extern enum b1_phase b1_test_phase(void);
 extern void b1_test_reload(void);
-static uint8_t saved[3];
+#include <zephyr/settings/settings.h>
+#ifdef B1_STANDALONE
+#include "controls.h"
+#include "mouse.h"
+#endif
+
+// Exercise production callbacks with an exact-key, memory-only NVS model.
+static struct record {
+    const char *key;
+    uint8_t bytes[3];
+    size_t len;
+} nvs[] = {
+    {"b1sebeol/options"}, {"b1standalone/controls"},
+    {"via_ee/keymaps/0",{1,4,7},3}, {"via_ee/macros/datas",{2,3,5},3},
+    {"via_ee/debounce",{3,8,1},3}, {"via_ee/lpm_set",{4,9,6},3},
+    {"fn_exchange",{11},1}
+};
 static bool fail_save;
-static int erase_failures, recoveries;
+static int erase_failures, recoveries, saves, standalone_writes, foreign_access;
+static enum b1_color feedback;
 extern void __wrap_zmk_factory_recover(void);
 void __real_zmk_factory_recover(void) { recoveries++; }
-int erase_options(void) {
-    if (erase_failures) { erase_failures--; return -EIO; }
-    memset(saved,0,sizeof(saved));
-    return 0;
-}
-static int saves;
-static enum b1_color feedback;
 void b1_feedback(enum b1_color c) { feedback=c; }
-int persist(const uint8_t *record) {
-    if (fail_save) return -EIO;
-    memcpy(saved,record,3);
-    saves++;
+
+static struct record *find_key(const char *key) {
+    for (int i=0;i<ARRAY_SIZE(nvs);i++) {
+        if (!strcmp(nvs[i].key,key)) {
+            if (i>=2) foreign_access++;
+            return &nvs[i];
+        }
+    }
+    foreign_access++;
+    return NULL;
+}
+int settings_subsys_init(void) { return 0; }
+static ssize_t read_record(void *arg,void *out,size_t len) {
+    struct record *r=arg;
+    len=MIN(len,r->len);
+    memcpy(out,r->bytes,len);
+    return len;
+}
+int settings_load_subtree_direct(const char *key,settings_load_direct_cb cb,void *arg) {
+    struct record *r=find_key(key);
+    return r && r->len ? cb(NULL,r->len,read_record,r,arg) : 0;
+}
+int settings_save_one(const char *key,const void *data,size_t len) {
+    struct record *r=find_key(key);
+    if (!r || fail_save || len!=sizeof(r->bytes)) return -EIO;
+    memcpy(r->bytes,data,len);
+    r->len=len;
+    if (r==nvs) saves++;
+    else standalone_writes++;
     return 0;
 }
-uint8_t b1_load(void) { return b1_decode(saved,sizeof(saved)); }
+int settings_delete(const char *key) {
+    struct record *r=find_key(key);
+    if (!r) return -EINVAL;
+    if (erase_failures) { erase_failures--; return -EIO; }
+    r->len=0;
+    return 0;
+}
 #else
 static bool b1_position_drop(int pos,bool down) { return false; }
 #endif
@@ -338,6 +379,47 @@ static void hold_ctrl(void) {
     expect(2,0,1);
 }
 
+static void ctrl_radio_safety(void) {
+    // With the dongle still reachable, cancellation releases on that link.
+    select_link(ZMK_TRANSPORT_24G);
+    hold_ctrl();sleep_wake();b1_test_finish();
+    CHECK(reports==4 && !host_mods && b1_test_phase()==B1_IDLE);
+    expect(3,0,0);clean();
+
+    // The radio can become unavailable without an endpoint event. Drop
+    // the scheduled Esc and clear locally even though no release can leave.
+    hold_ctrl();ready=false;b1_test_finish();
+    CHECK(reports==3 && b1_test_phase()==B1_IDLE);clean();
+    ready=true;select_link(ZMK_TRANSPORT_USB);
+    k_msleep(100);CHECK(reports==3);clean();
+
+    select_link(ZMK_TRANSPORT_24G);
+    hold_ctrl();ctrl_release_errors=2;b1_test_finish();
+    CHECK(reports==5 && !ctrl_release_errors && host_mods==1);
+    expect(3,0,0);expect(4,0,0);clean();
+    k_msleep(100);
+    CHECK(reports==6 && !host_mods && b1_test_phase()==B1_IDLE);
+    expect(5,0,0);clean();
+    reports=0;fn_escape();CHECK(reports==2);expect(0,B1_ESC,0); // Native fallback
+    action(48);
+
+    // A pending 24G retry must never enter the replacement transport.
+    hold_ctrl();ctrl_release_errors=2;b1_test_finish();
+    CHECK(reports==5 && !ctrl_release_errors && host_mods==1);
+    expect(3,0,0);expect(4,0,0);
+    select_link(ZMK_TRANSPORT_BLE);
+    k_msleep(100);b1_test_finish();
+    CHECK(reports==5 && b1_test_phase()==B1_IDLE);clean();
+
+    // Direct change between Ctrl down and up, before release handling.
+    select_link(ZMK_TRANSPORT_24G);
+    hold_ctrl();select_link(ZMK_TRANSPORT_USB);b1_test_finish();
+    k_msleep(100);CHECK(reports==3 && b1_test_phase()==B1_IDLE);clean();
+    reports=0;tap(9);CHECK(reports==2);expect(0,9,0);expect(1,0,0);clean();
+    reports=0;
+    puts("CTRL 24G CANCEL RECOVERY ISOLATION PASS");
+}
+
 static void ctrl_safety(void) {
     CHECK(!b1_test_options());
     reports=0;fn_escape();
@@ -433,10 +515,132 @@ static void ctrl_safety(void) {
     k_msleep(100);CHECK(reports==6 && !host_mods);expect(5,0,0);clean();
     action(48);
     reports=0;
+    ctrl_radio_safety();
     puts("CTRL CANCEL RETRY AND OWNERSHIP PASS");
 }
 
+static void shared_test(void) {
+    // Both variants emit and re-read every valid record with the same key.
+    for (int v=0;v<4;v++) {
+        uint8_t expected[3]={1,v,255-v};
+        memcpy(nvs[0].bytes,expected,3);
+        nvs[0].len=3;
+        b1_test_reload();
+        CHECK(b1_test_options()==v);
+        set_option(0);
+        set_option(0);
+        CHECK(!memcmp(nvs[0].bytes,expected,3) && nvs[0].len==3);
+        printf("SHARED %d %d %d\n",nvs[0].bytes[0],nvs[0].bytes[1],nvs[0].bytes[2]);
+    }
+    nvs[0].bytes[2]^=1;
+    b1_test_reload();CHECK(!b1_test_options());
+    nvs[0].len=0;
+    b1_test_reload();CHECK(!b1_test_options() && !foreign_access);
+    saves=0;
+}
+
+#ifdef B1_STANDALONE
+extern void b1_test_hold_elapsed(void);
+extern void via_set_path(uint8_t path);
+extern void raw_hid_receive(uint8_t *data,uint8_t len);
+extern bool b1_refused(int routes,int requests);
+static void standalone_test(void) {
+    uint8_t synthetic[255]={7,8,9}, unchanged[255];
+    memcpy(unchanged,synthetic,sizeof(unchanged));
+    for (int i=0;i<256;i++) {
+        via_set_path(i);
+        raw_hid_receive(synthetic,i);
+    }
+    raw_hid_receive(NULL,0);
+    CHECK(b1_refused(256,257) && !memcmp(unchanged,synthetic,sizeof(unchanged)));
+    CHECK(!reports && !saves && !standalone_writes && !foreign_access);
+    const uint8_t mouse[6]={4,0,0,0,0,0};
+    CHECK(!memcmp(b1_idle_mouse,mouse,sizeof(mouse)));
+    for (int v=0;v<8;v++) {
+        uint8_t data[3]={1,v,255-v};
+        memcpy(nvs[1].bytes,data,3);
+        nvs[1].len=3;
+        b1_controls_load();
+        for (int layer=0;layer<4;layer++) {
+            bool swap=v & (layer<2?1:2);
+            for (int pos=0;pos<=13;pos++) {
+                int expected=layer^(swap && pos && pos<13);
+                CHECK(b1_binding_layer(layer,pos,true)==expected);
+                CHECK(b1_binding_layer(layer,pos,false)==expected);
+            }
+            CHECK(b1_block_win(layer,68,true)==(layer==2 && (v&4)));
+            CHECK(b1_block_win(layer,68,false)==(layer==2 && (v&4)));
+        }
+    }
+    nvs[1].bytes[2]^=1;
+    b1_controls_load();
+    CHECK(!b1_block_win(2,68,true) && !b1_binding_layer(0,1,true));
+    for (int lock=0;lock<=1;lock++) {
+        win=lock;
+        fn(true);
+        b1_control_edge(lock,true);
+        b1_control_edge(lock,false); // short press
+        b1_test_hold_elapsed();
+        b1_control_edge(lock,true);
+        fn(false);fn(true); // Fn up and down before expiry
+        b1_test_hold_elapsed();
+        b1_control_edge(lock,false);
+        for (int pos=77;pos<=79;pos++) {
+            b1_control_edge(lock,true);
+            position(pos,true);position(pos,false);
+            b1_test_hold_elapsed();
+            b1_control_edge(lock,false);
+        }
+        b1_control_edge(lock,true);
+        sleep_wake();
+        b1_test_hold_elapsed();
+        b1_control_edge(lock,false);
+        CHECK(!standalone_writes);
+        fn(false);
+    }
+    win=false; fn(true);
+    CHECK(!b1_binding_layer(0,1,true));
+    b1_control_edge(false,true);
+    k_msleep(2950);CHECK(!standalone_writes);
+    k_msleep(120);CHECK(standalone_writes==1 && feedback==B1_GREEN);
+    b1_control_edge(false,true); // duplicate edge while held
+    b1_test_hold_elapsed();
+    CHECK(standalone_writes==1 && !b1_binding_layer(0,1,false));
+    b1_control_edge(false,false);
+    b1_controls_load();
+    CHECK(b1_binding_layer(0,1,true)==1);
+    fn(false);win=true;fn(true);
+    for (int lock=0;lock<=1;lock++) {
+        fail_save=true;
+        b1_control_edge(lock,true);
+        b1_test_hold_elapsed();
+        CHECK(feedback==B1_BLUE && standalone_writes==lock+1);
+        b1_control_edge(lock,false);
+        fail_save=false;
+        b1_control_edge(lock,true);
+        b1_test_hold_elapsed();
+        b1_control_edge(lock,false);
+        CHECK(standalone_writes==lock+2 && feedback==B1_GREEN);
+    }
+    fn(false);win=false;
+    b1_controls_load();
+    CHECK(b1_binding_layer(2,12,true)==3 && b1_block_win(2,68,true));
+    CHECK(nvs[1].bytes[1]==7 && !foreign_access && !saves);
+    erase_failures=2; fail_save=true;
+    __wrap_zmk_factory_recover();
+    CHECK(!recoveries && feedback==B1_BLUE && nvs[1].bytes[1]==7);
+    fail_save=false;
+    clean();
+}
+#endif
+
 static void settings_test(void) {
+    struct record before[ARRAY_SIZE(nvs)];
+    memcpy(before,nvs,sizeof(before));
+    shared_test();
+#ifdef B1_STANDALONE
+    standalone_test();
+#endif
     CHECK(!b1_test_options());
     k_msleep(160);
     CHECK(!reports && b1_test_phase()==B1_IDLE);
@@ -555,6 +759,15 @@ static void settings_test(void) {
         set_option(51);set_option(0);
         CHECK(b1_test_options()==3 && !reports);
     }
+#ifdef B1_STANDALONE
+    b1_controls_load();
+    CHECK(!b1_block_win(2,68,true) && b1_binding_layer(2,12,true)==2);
+    CHECK(!nvs[1].len && !foreign_access);
+    CHECK(!memcmp(before+2,nvs+2,sizeof(nvs)-2*sizeof(*nvs)));
+    puts("STANDALONE HOLD RESET ISOLATION PASS");
+#else
+    CHECK(!memcmp(before+1,nvs+1,sizeof(nvs)-sizeof(*nvs)));
+#endif
     puts("REMAP RELEASE AND FACTORY RESET PASS");
     puts("SETTINGS HOLD STORAGE SCAN PASS");
 }

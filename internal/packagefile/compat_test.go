@@ -33,6 +33,26 @@ func TestPythonCompatibility(t *testing.T) {
 			t.Fatal("lost build version")
 		}
 	}
+	legacy := os.Getenv("B1FW_OLD_READER") == "1"
+	for _, kind := range []string{packagefile.Release, packagefile.Development} {
+		p, err := packagefile.Load(filepath.Join(dir, "renamed-"+kind+".b1fw"), key)
+		if legacy {
+			if err == nil {
+				t.Fatal("old reader accepted standalone")
+			}
+		} else if err != nil || p.Kind != kind {
+			t.Fatalf("standalone %s: %v", kind, err)
+		}
+	}
+	for _, name := range []string{"unknown", "snapshot", "sebeolsik390-standalone", "backup"} {
+		if _, err := packagefile.Load(filepath.Join(dir, "invalid-"+name+".b1fw"), key); err == nil {
+			t.Fatalf("accepted invalid fixture %s", name)
+		}
+	}
+	if legacy {
+		t.Log("Historical reader accepted classic and backup, rejected standalone")
+		return
+	}
 	data, err := packagefile.Snapshot(testfixture.Synthetic(7), "nRF52840-test & <071a>")
 	if err != nil {
 		t.Fatal(err)

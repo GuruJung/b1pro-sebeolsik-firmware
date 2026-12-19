@@ -15,7 +15,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.6.0"
+const version = "0.7.0"
 const help = `B1 Pro 펌웨어 관리자 · 세벌식 390 시험판
   b1fw                               숫자 메뉴
   b1fw info                          연결된 키보드 확인

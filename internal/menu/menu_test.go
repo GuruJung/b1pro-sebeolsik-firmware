@@ -22,3 +22,20 @@ func TestOnlyFreshApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestVariantAtConfirmation(t *testing.T) {
+	for _, tc := range []struct{ variant, text string }{
+		{packagefile.Classic, "기존판 · Launcher 지원"},
+		{packagefile.Standalone, "배포판 · Launcher 미지원"},
+	} {
+		var out strings.Builder
+		c := &Console{Context: t.Context(), In: bufio.NewReader(strings.NewReader("0\n")), Out: &out, ResetInput: func() error { return nil }}
+		p := &packagefile.Package{Kind: packagefile.Release, Variant: tc.variant}
+		if c.Confirm(manager.Summary{Request: manager.Request{Action: "install", Source: "renamed.b1fw"}, Package: p}) || !strings.Contains(out.String(), tc.text) {
+			t.Fatal(out.String())
+		}
+		if tc.variant == packagefile.Standalone && !strings.Contains(out.String(), "적용하지 않으며 공장 초기화 때도 지우지 않습니다") {
+			t.Fatal("missing Launcher data notice")
+		}
+	}
+}

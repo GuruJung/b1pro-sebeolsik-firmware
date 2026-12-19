@@ -20,5 +20,5 @@ func Synthetic(fill byte) []byte {
 }
 
 func SignedTestPackage(image []byte, key ed25519.PrivateKey) []byte {
-	return packagefile.TestRelease(image, key)
+	return packagefile.TestRelease(image, key, packagefile.Classic)
 }

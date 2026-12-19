@@ -1,9 +1,11 @@
 """Check the Go reader and writer against the independent v1 Python implementation."""
+from io import BytesIO
 import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -13,6 +15,28 @@ sys.path.insert(0, str(ROOT / "tests" / "firmware_package"))
 
 from b1fw import manifest, package
 from test_packages import synthetic
+
+
+# Go reader before standalone support. A shallow checkout may lack this history.
+OLD_READER = "1673a8a32b780d5acfcf7984f788254e4fe81872"
+
+
+def test_readers(folder):
+    args = ["go", "test", "-count=1", "-run", "^TestPythonCompatibility$", "-v", "./internal/packagefile"]
+    env = dict(os.environ, B1FW_COMPAT=str(folder), B1FW_OLD_READER="")
+    subprocess.run([*args, "./internal/manager"], cwd=ROOT, env=env, check=True)
+    if subprocess.run(["git", "cat-file", "-e", OLD_READER], cwd=ROOT, stderr=subprocess.DEVNULL).returncode:
+        print("SKIP historical Go reader (commit not in checkout)")
+        return
+    old = folder / "old"
+    archive = subprocess.check_output(["git", "archive", "--format=zip", OLD_READER, "go.mod", "go.sum",
+                                       "internal/packagefile", "internal/testfixture",
+                                       "internal/firmware", "b1fw/profiles"], cwd=ROOT)
+    with ZipFile(BytesIO(archive)) as source:
+        source.extractall(old)
+    test = Path("internal/packagefile/compat_test.go")
+    (old / test).write_bytes((ROOT / test).read_bytes())
+    subprocess.run(args, cwd=old, env=dict(env, B1FW_OLD_READER="1"), check=True)
 
 
 def check(folder):
@@ -26,9 +50,21 @@ def check(folder):
     (folder / "development.b1fw").write_bytes(
         package.create(synthetic(1, 512), "development", dict(metadata, version=None)))
     (folder / "backup.b1fw").write_bytes(package.snapshot(current, board))
-    subprocess.run(
-        ["go", "test", "-count=1", "-run", "^TestPythonCompatibility$", "-v", "./internal/packagefile"],
-        cwd=ROOT, env=dict(os.environ, B1FW_COMPAT=str(folder)), check=True)
+    image = synthetic(1, 512)
+    for kind, signer in (("release", key), ("development", None)):
+        data = package.create(image, kind, metadata, signer, variant=manifest.STANDALONE)
+        (folder / f"renamed-{kind}.b1fw").write_bytes(data)
+    info = package.validate(release, "release", key.public_key()).info
+    signature = key.sign(manifest.encode(info))
+    for variant in ("unknown", manifest.SNAPSHOT, manifest.STANDALONE):
+        info["firmware"]["variant"] = variant
+        raw = manifest.encode(info)
+        sig = signature if variant == manifest.STANDALONE else key.sign(raw)
+        (folder / f"invalid-{variant}.b1fw").write_bytes(package.archive(raw, image, sig))
+    info = package.load(folder / "backup.b1fw", "backup").info
+    info["firmware"]["variant"] = manifest.STANDALONE
+    (folder / "invalid-backup.b1fw").write_bytes(package.archive(manifest.encode(info), current))
+    test_readers(folder)
     path = folder / "go.b1fw"
     result = package.load(path, "backup")
     expected = package.create(current, "backup", dict(

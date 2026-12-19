@@ -1,5 +1,44 @@
 # B1 Pro 071A 펌웨어 재배포 검토
 
+## 배포판 공개 후보 검사 · 2026-12-19
+
+**두 판 모두 공개 보류.** [MIT License](../LICENSE)는 권리를 보유한 자체 코드에 적용한다. Launcher 소스를 제거해도 외부 코드와 완성된 펌웨어의 배포 권리는 별도 검토 대상이다. CLI 0.7.0 ZIP에 넣는 자체 `LICENSE`와 Go 관련 `THIRD-PARTY-NOTICES.txt`는 관리자용이다.
+
+### 실제 빌드와 검토 목록
+
+[의존성 목록](../firmware/dependencies.json)의 `west`는 원출처, 경로, 프로젝트 이름과 고정 리비전을 담는다. manifest에만 있는 저장소와 실제 컴파일·링크 입력을 구분한다. 빌드 중 [감사 도구](../scripts/firmware_audit.py)가 아래 자료를 `build/standalone/`에 남긴다.
+
+| 자료 | 확인하는 내용 |
+|---|---|
+| `inventory.json` | 컴파일 명령, Ninja·장치 트리·링커 의존성, 링크 맵의 입력 파일별 SHA-256과 도구 버전. 컨테이너 경로를 사용하며 로컬에만 보관한다. |
+| `zephyr.dts.d`, `linker.cmd.dep` | 보드·실드의 키맵, 오버레이, 장치 트리, 헤더와 링커 스크립트 등 전처리 입력. 각 경로를 정규화하고 실제 파일의 해시를 inventory와 대조한다. |
+| `build-record.sha256` | 커밋·작업 트리 상태, UF2와 해시 기록, 설정과 inventory의 일치 여부. inventory는 ELF, 맵, DTS, 설정, 명령, 헤더 의존성, manifest, UF2와 연결된다. |
+| `review.json` | 검토 범위와 판정 사유. 입력을 구성 요소별로 나누고 경로와 내용 해시를 함께 대조한다. 플래시 범위에 배치된 아카이브 멤버 집합의 개수와 해시도 기록한다. |
+
+`LOAD`와 헤더 목록은 보수적으로 검토 범위에 넣는다. 실제 링크 여부는 최종 맵의 플래시 배치, 소스와 파일별 고지를 함께 검토한다. [생성기](../firmware/standalone/generate.py)가 바꾼 부분과 Launcher 디렉터리 밖에 남을 수 있는 파생 코드도 확인한다.
+
+- Keychron ZMK 및 Zephyr의 최상위 고지만으로 파일별 검토를 마칠 수 없다. LED와 Nordic HAL·MDK, CMSIS, TinyCrypt, 제조사 패치, 생성 소스와 링크 결과를 대조한다.
+- 변경하지 않은 2.4GHz 아카이브의 `via_worker`는 두 콜백을 요구한다. 배포판은 [거부 횟수만 세는 코드](../firmware/standalone/reject.c)의 SHA-256, 컴파일 출처, 두 함수의 링크 위치와 ELF 심볼을 검사한다. 이 구현에는 Launcher 요청 처리나 전송·저장 기능이 없다. 아카이브 내부 구현과 재배포 권리는 확인되지 않았다.
+- [빌드 이미지](../scripts/common.sh)의 식별자와 west·CMake·Ninja·Python 버전을 기록한다. Zephyr SDK 0.15.2 헤더와 GCC 12.1.0의 `libgcc.a`는 펌웨어 입력으로 따로 검토한다. `libgcc.a`, 2.4GHz 아카이브, Zephyr 패치와 적용 트리의 고정값을 확인한다. 참고 프로젝트와 빌드 전용 도구의 고지는 펌웨어에 포함하는 고지와 구분한다.
+
+### 개발 빌드와 공개 후보
+
+```bash
+unset B1FW_SIGNING_KEY
+bash scripts/build-firmware.sh standalone
+python3 scripts/firmware_audit.py check
+# 공개 후보 사전 검사. 미검토 항목이 남아 있는 현재는 종료 코드 1이다.
+python3 scripts/firmware_audit.py release
+```
+
+기술 검사에 필요한 증거가 없거나 다른 빌드와 섞였거나 금지된 Launcher 구현이 발견되면 개발 빌드도 중단한다. 미검토 권리와 고지 누락은 개발용 결과에 표시한다. 공개 후보에는 모든 사용 구성 요소의 라이선스·검토 근거·원문 고지와 해시를 검토해 등록해야 한다. 검토자가 확정한 범위의 `scope_sha256`만 `reviewed_scope_sha256`에 기록한다. 범위 변경 시 다시 검토한다. 목록 자체를 바꾸는 경우도 독립적으로 검토한다.
+
+배포판 패키지를 만들 때 서명 여부와 관계없이 기술 검사를 다시 실행한다. 감사 출력 경로에 심볼릭 링크나 하드 링크가 있으면 기록을 중단한다. 공개 후보에는 권리와 고지 검사도 적용한다. 실패하면 이전 후보의 고지와 감사 보고서를 재사용하지 않는다. 통과한 후보는 `build/b1pro-071a-standalone.b1fw`와 같은 위치에 자체 MIT 고지와 사용한 구성 요소의 고지를 담은 `.notices.txt`, 소스 커밋·검토 목록·증거·UF2·패키지·고지 해시를 연결한 `.audit.json`을 둔다. 배포용 패키지 내부는 기존 세 파일을 유지한다.
+
+현재는 실제 배포판 서명과 그 파일을 이용한 실물 설치도 보류한다. 실물 시험용 서명이 필요하면 권리와 시험 범위를 먼저 재검토한다. [실물 복원과 공개 조건](release-checks.md)이 확인되기 전에는 서명한 결과라도 게시하지 않는다.
+
+## 기존판의 검토 기록
+
 2026-12-17 검토 결과, **현재 세벌식 펌웨어의 공개 배포를 보류한다.** 대상은 Keychron B1 Pro ANSI n-version USB `3434:071A`의 11번째 설치본이다. 아래는 배포 판단을 위한 기술 조사다. 권리자가 금지했다는 결론이나 법률 의견은 아니다.
 
 | 배포하려는 파일 | 현재 판단 |

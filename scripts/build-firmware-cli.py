@@ -12,6 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "cli"
 NOTICE = "THIRD-PARTY-NOTICES.txt"
+LICENSE = "LICENSE"
 
 
 def go(*args):
@@ -33,8 +34,12 @@ def notices(binary, goroot):
 
 
 def archive(path, binary, notice):
+    license_text = (ROOT / LICENSE).read_bytes()
+    if not license_text.startswith(b"MIT License") or not notice:
+        raise SystemExit("MIT 라이선스와 타사 고지를 확인하세요.")
     with ZipFile(path, "w") as package:
-        for name, data, mode in ((binary.name, binary.read_bytes(), 0o100755), (NOTICE, notice, 0o100644)):
+        for name, data, mode in ((binary.name, binary.read_bytes(), 0o100755),
+                                 (NOTICE, notice, 0o100644), (LICENSE, license_text, 0o100644)):
             entry = ZipInfo(name)
             entry.create_system = 3
             entry.external_attr = mode << 16
@@ -77,14 +82,17 @@ def main():
     dest = OUT / f"b1fw-{match[1]}-{platform}-{arch}.zip"
     with TemporaryDirectory(dir=OUT) as tmp:
         draft = Path(tmp) / dest.name
-        archive(draft, binary, notices(binary, Path(env["GOROOT"])))
-        if args.selftest:
-            with ZipFile(draft) as package:
-                if package.namelist() != [binary.name, NOTICE] or package.testzip():
-                    raise SystemExit("배포 ZIP 검사가 실패했습니다.")
+        notice = notices(binary, Path(env["GOROOT"]))
+        archive(draft, binary, notice)
+        with ZipFile(draft) as package:
+            if (package.namelist() != [binary.name, NOTICE, LICENSE] or package.testzip()
+                    or package.read(NOTICE) != notice or package.read(LICENSE) != (ROOT / LICENSE).read_bytes()):
+                raise SystemExit("배포 ZIP 검사가 실패했습니다.")
+            if args.selftest:
                 extracted = Path(package.extract(binary.name, tmp))
                 if system == "darwin":
                     extracted.chmod((package.getinfo(binary.name).external_attr >> 16) & 0o777)
+        if args.selftest:
             check(extracted)
         draft.replace(dest)
     print(f"{dest.name} SHA-256 {hashlib.sha256(dest.read_bytes()).hexdigest()}")
