@@ -183,15 +183,32 @@ def group(path, projects):
 
 
 def linked_members(mapping):
-    """List archive members placed in application flash, excluding debug and discarded sections."""
+    """Read GNU ld output sections, including RAM initializers loaded from flash."""
     marker = "Linker script and memory map"
-    require(marker in mapping, "No final map")
+    require(mapping.count(marker) == 1, "Missing or ambiguous final map")
     placed = set()
-    for addr, size, member in re.findall(
-            r"^\s*0x([0-9a-f]+)\s+0x([0-9a-f]+) (\S+\.a\(\S+\))$",
-            mapping.split(marker, 1)[1], re.M):
-        if 0x1000 <= int(addr, 16) < 0xd4000 and int(size, 16):
-            placed.add(member)
+    # Output sections start in column one. Both long input and output names
+    # can wrap onto the next line. Debug offsets may overlap flash addresses.
+    for block in re.split(r"(?=^\S)", mapping.split(marker)[1], flags=re.M):
+        if ".a(" not in block:
+            continue
+        section = re.match(r"\S+\s+(0x[0-9a-f]+) +(0x[0-9a-f]+)"
+                           r"(?: load address (0x[0-9a-f]+))?\n", block)
+        require(section, "Unknown map section with archive members")
+        start, size = int(section[1], 16), int(section[2], 16)
+        load = int(section[3], 16) if section[3] else start
+        if not 0x1000 <= load < 0xd4000:
+            continue
+        require(load + size <= 0xd4000, "Map section exceeds flash")
+        for line in block.splitlines():
+            if ".a(" not in line:
+                continue
+            entry = re.fullmatch(r" +(?:\S+ +)?(0x[0-9a-f]+) +(0x[0-9a-f]+) (\S+\.a\(\S+\))", line)
+            require(entry, "Unknown archive placement")
+            addr, length = int(entry[1], 16), int(entry[2], 16)
+            if length:
+                require(start <= addr and addr + length <= start + size, "Member outside map section")
+                placed.add(entry[3])
     for archive in (ARCHIVE, "libgcc.a"):
         require(any(archive + "(" in m for m in placed), "No linked members: " + archive)
     return sorted(placed)
@@ -214,7 +231,11 @@ def scope(out, inventory):
     reference = subprocess.check_output(["git", "-C", ".local/sources/usjis", "rev-parse", "HEAD"],
                                         text=True).strip()
     linked = linked_members((out / "zmk.map").read_text())
+    # Pin the compiler flags and link results as well as source digests.
+    # Raw Ninja logs include per-run timestamps; dependencies are checked in inspect().
+    fixed = {k: v for k, v in inventory["evidence"].items() if k != "ninja-deps.txt"}
     return dict(west=projects, image=image, tools=tools, reference=reference,
+                fixed_evidence_sha256=digest(canonical(fixed)),
                 placed_members_sha256=digest(canonical(linked)), placed_member_count=len(linked),
                 inputs={name: digest(canonical(files)) for name, files in groups.items()},
                 config=inventory["evidence"][".config"], uf2=inventory["evidence"]["zmk.uf2"])
@@ -285,10 +306,8 @@ def verify_sources(inputs, registry):
             raise ValueError("Unknown dependency root")
 
 
-def preflight(release=True):
-    invalidate()
-    safe_output(OUT / "review.json")
-    (OUT / "review.json").unlink(missing_ok=True)
+def assess(release=True):
+    """Reconstruct evidence and notices without writing. Caller must check report["problems"]."""
     registry = json.loads(read(REGISTRY))
     inventory = json.loads(read(OUT / "inventory.json"))
     record = read(OUT / "build-record.sha256").decode().splitlines()
@@ -320,6 +339,15 @@ def preflight(release=True):
         problems.append("uncommitted build")
     report = dict(scope=actual, scope_sha256=digest(canonical(actual)), source_commit=commit,
                   registry_sha256=digest(canonical(registry)), evidence=evidence, problems=problems)
+    return report, notices
+
+
+def preflight(release=True):
+    invalidate()
+    safe_output(OUT / "review.json")
+    (OUT / "review.json").unlink(missing_ok=True)
+    report, notices = assess(release)
+    problems = report["problems"]
     write_output(OUT / "review.json", canonical(report))
     if problems:
         message = "Standalone release blocked: " + ", ".join(problems)

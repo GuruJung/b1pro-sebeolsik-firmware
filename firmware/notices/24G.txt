@@ -1,0 +1,14 @@
+Keychron/zmk c284513085c005edf5f9a52b28c8090cc6ed01d2
+app/src/24G/CMakeLists.txt
+Copyright (c) 2019 Nordic Semiconductor ASA
+SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+
+The project applies the Nordic 5-Clause terms to app/src/24G including
+lib_nrf_esb_24G.a (esb_ptx.c.obj, jetstr.c.obj, nrf_esb.c.obj and
+zmk_24g.c.obj). This is a project assumption. Keychron describes proprietary
+2.4 GHz communication and has not explicitly confirmed this scope in the
+reviewed materials. No endorsement is implied.
+
+Only for Keychron B1 Pro ANSI 3434:071A with a Nordic Semiconductor nRF52840.
+The following terms also apply to the Nordic LED components listed above.
+Source of terms: https://github.com/nrfconnect/sdk-nrf/blob/v2.3.0/LICENSE

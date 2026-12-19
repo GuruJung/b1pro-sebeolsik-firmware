@@ -1,0 +1,21 @@
+MODIFIED ZEPHYR FILES IN THIS FIRMWARE
+
+We applied Keychron's 0001-esb-nrf-fix.patch (2025-01-13, "esb nrf fix")
+from Keychron/zmk c284513085c005edf5f9a52b28c8090cc6ed01d2 to
+zmkfirmware/zephyr 1ae0eb5ce8adafcec993e6fb8f4eeb6f818a7772.
+The affected Zephyr files retain the Apache License, Version 2.0.
+The Keychron patch is supplied in the MIT-licensed ZMK tree.
+
+drivers/usb/device/usb_dc_nrfx.c
+We changed USB start-of-frame handling to count frames.
+Copyright (c) 2018, Nordic Semiconductor ASA
+Copyright (c) 2018 Sundar Subramaniyan <sundar.subramaniyan@gmail.com>
+
+subsys/bluetooth/controller/ll_sw/nordic/lll/lll.c
+We changed radio, RTC and software interrupt registration.
+Copyright (c) 2018-2020 Nordic Semiconductor ASA
+
+subsys/bluetooth/services/bas.c
+We added a per-connection battery level notification function.
+Copyright (c) 2018 Nordic Semiconductor ASA
+Copyright (c) 2016 Intel Corporation

@@ -1,0 +1,17 @@
+CMSIS 093de61c2a7d12dc9253daf8692f61f793a9254a
+Apache License, Version 2.0 (full text under Zephyr)
+
+cmsis_compiler.h
+Copyright (c) 2009-2018 Arm Limited. All rights reserved.
+
+cmsis_gcc.h
+Copyright (c) 2009-2021 Arm Limited. All rights reserved.
+
+cmsis_version.h
+Copyright (c) 2009-2019 ARM Limited. All rights reserved.
+
+core_cm4.h
+Copyright (c) 2009-2020 Arm Limited. All rights reserved.
+
+mpu_armv7.h
+Copyright (c) 2017-2020 Arm Limited. All rights reserved.

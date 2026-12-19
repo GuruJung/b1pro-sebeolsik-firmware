@@ -41,7 +41,7 @@ def build_fixture(files=None):
           "/workspace/zmk/app/sections.h")
     write("manifest.lock", "zmk zmk " + "a" * 40)
     write("zmk.map", "LOAD /opt/zephyr-sdk-test/libgcc.a\nLOAD /workspace/" + audit.ARCHIVE +
-               "\nLinker script and memory map\n 0x1100 0x10 libgcc.a(one.o)\n"
+               "\nLinker script and memory map\ntext 0x1000 0x1000\n 0x1100 0x10 libgcc.a(one.o)\n"
                " 0x1200 0x20 /workspace/" + audit.ARCHIVE + "(two.o)" +
                "".join(f"\n .text.{name}\n  0x1000 0x4 app/libapp.a(reject.c.obj)\n  0x1000 {name}\n"
                        for name in audit.CALLBACKS))
@@ -101,6 +101,37 @@ class Review(unittest.TestCase):
         self.addCleanup(fake_git.stop)
         self.registry, self.actual = build_fixture()
 
+    def test_flash_placement(self):
+        base = (audit.OUT / "zmk.map").read_text()
+        mapped = base + """
+ .text.extra    0x1400 0x4 lib.a(same-line.o)
+ .text.empty    0x1404 0x0 lib.a(empty.o)
+long_data_section_name
+                0x20000000 0x40 load address 0x2400
+ .data          0x20000000 0x4 lib.a(initializer.o)
+bss             0x20000040 0x10
+ .bss           0x20000040 0x8 lib.a(zero.o)
+.ARM.attributes
+                0x0 0x30
+ .ARM.attributes
+                0x1900 0x30 libgcc.a(debug.o)
+"""
+        self.assertCountEqual(audit.linked_members(mapped), [
+            "libgcc.a(one.o)", "/workspace/" + audit.ARCHIVE + "(two.o)",
+            "app/libapp.a(reject.c.obj)", "lib.a(same-line.o)", "lib.a(initializer.o)"])
+        with self.assertRaisesRegex(ValueError, "No linked members: libgcc"):
+            audit.linked_members(mapped.replace("libgcc.a(one.o)", "other.a(one.o)"))
+        with self.assertRaisesRegex(ValueError, "outside map section"):
+            audit.linked_members(mapped.replace("0x1400", "0x2400"))
+        with self.assertRaisesRegex(ValueError, "Unknown archive placement"):
+            audit.linked_members(mapped.replace("0x1400", "bad address"))
+
+    def test_compiler_flags_affect_scope(self):
+        inventory = json.loads((audit.OUT / "inventory.json").read_bytes())
+        inventory["evidence"]["compile_commands.json"] = audit.digest(b"changed flags")
+        problems, _ = audit.review(audit.scope(audit.OUT, inventory), self.registry)
+        self.assertIn("unreviewed build scope", problems)
+
     def test_deterministic_notices(self):
         report, notices = audit.preflight()
         self.assertEqual(report["problems"], [])
@@ -109,6 +140,22 @@ class Review(unittest.TestCase):
         self.assertIn(b"Test license", notices)
         self.assertNotIn(b"Tools", notices)
         self.assertNotIn(os.getcwd().encode(), notices)
+
+    def test_read_only_assessment(self):
+        expected = audit.preflight()
+        outputs = (audit.OUT / "review.json", audit.DEST.with_suffix(".audit.json"),
+                   audit.DEST.with_suffix(".notices.txt"))
+        for path in outputs:
+            path.write_bytes(b"keep")
+        self.assertEqual(audit.assess(), expected)
+        self.registry["components"]["libgcc"]["approved"] = False
+        audit.REGISTRY.write_bytes(audit.canonical(self.registry))
+        self.assertIn("review pending libgcc", audit.assess()[0]["problems"])
+        (audit.OUT / "zmk.elf").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            audit.assess()
+        for path in outputs:
+            self.assertEqual(path.read_bytes(), b"keep")
 
     def test_block_and_invalidate(self):
         audit.preflight()

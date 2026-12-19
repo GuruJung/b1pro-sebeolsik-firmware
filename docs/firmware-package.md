@@ -9,7 +9,7 @@
 
 ### 판과 용도
 
-`device.variant`는 항상 `n-version`이다. `firmware.variant`는 release와 development에서 기존판 `sebeolsik390` 또는 배포판 `sebeolsik390-standalone`이다. backup은 `snapshot`만 허용한다. CLI 0.7.0 이전 관리자는 배포판을 거부한다. 파일명 변경으로 판이나 용도가 바뀌지 않는다. 기존판과 백업은 양방향 v1 호환을 유지한다.
+`device.variant`는 항상 `n-version`이다. `firmware.variant`는 release와 development에서 기존판 `sebeolsik390` 또는 배포판 `sebeolsik390-standalone`이다. backup은 `snapshot`만 허용한다. 1.0.0 정식 배포판은 서명 전에 `firmware.version`에 `1.0.0`을 기록한다. 기존판 `1.0.2-ZK`와 개발용·백업의 버전 처리 방식은 유지한다. 이 값은 기기에서 읽어 온 설치 버전이 아니다. CLI 0.7.0 이전 관리자는 배포판을 거부한다. 파일명 변경으로 판이나 용도가 바뀌지 않는다. 기존판과 백업은 양방향 v1 호환을 유지한다.
 
 ### 071A에서 확인한 읽기 전용 형식
 
@@ -43,13 +43,17 @@ OpenSSL 3을 사용한다. 비밀키는 암호화되지 않은 PKCS#8 PEM이므�
 unset B1FW_SIGNING_KEY
 bash scripts/build-firmware.sh standalone
 bash scripts/build-firmware.sh sebeolsik390
-# 확인된 소스와 깨끗한 체크아웃에서만 서명한다.
-B1FW_SIGNING_KEY="$HOME/.b1pro-release.pem" bash scripts/build-firmware.sh sebeolsik390
-# 기존 11번째 설치본은 기록된 파일 해시와 일치할 때만 변환할 수 있다.
-B1FW_SIGNING_KEY="$HOME/.b1pro-release.pem" python3 scripts/package-firmware.py --legacy .local/previous.uf2
 ```
 
-빌드 후 기존판은 `--build`, 배포판은 `--standalone`으로 `scripts/package-firmware.py`를 호출한다. `--legacy`는 기존판 과거 이미지 전용이다. 배포판은 현재 [의존성 검토](firmware-redistribution.md)가 끝나지 않아 서명이 차단된다. 시험용 실물 설치가 필요하다면 먼저 권리 근거와 별도 승인 절차를 재검토한다. 고지는 패키지 외부에 제공한다.
+기존판의 `--build`와 `--legacy`는 이번 공개 범위에서 제외한다. 배포판은 [의존성 검토](firmware-redistribution.md), [공개 조건](release-checks.md#배포-조건)과 최종 커밋의 [검사](testing.md)를 먼저 확인한다. `python3 scripts/firmware_audit.py check`만으로 승인하지 않는다. `build/standalone/review.json`의 문제 0건과 `python3 scripts/firmware_audit.py release` 성공을 모두 요구한다. 새 UF2를 보관한 시험본과 바이트 단위로 대조한다.
+
+모든 선행 검사를 마친 깨끗한 최종 커밋에서 기존 키와 등록된 공개키의 일치를 확인하고 아래 한 프로세스에만 저장소 밖의 키 경로를 전달한다. `key`는 신뢰하는 로컬 환경에서만 지정하고 키와 경로는 출력하지 않는다.
+
+```bash
+B1FW_SIGNING_KEY="$key" python3 scripts/package-firmware.py --standalone
+```
+
+서명 직후 `build/b1pro-071a-standalone`의 `.b1fw`, `.notices.txt`, `.audit.json`을 읽기 전용으로 대조한다. 서명 후 `preflight`를 다시 실행하면 고지와 감사 결과가 무효화된다. [배포 조립과 재검증](desktop-build.md#정식-배포-전에-확인할-사항)에서 서명, 커밋과 UF2를 재확인한다. 바깥 `b1pro-sebeolsik390-1.0.0.zip`에는 `b1pro-071a-standalone.b1fw`와 `b1pro-071a-standalone.notices.txt`만 넣는다. 감사 결과와 원시 UF2는 공개하지 않는다.
 
 산출물은 build/ 아래에 둔다. 서명용 키를 Docker, 공개 CI, 시험용 가상 장치로 넘기지 않는다. CLI는 development 패키지의 검사만 허용한다. 단독 UF2는 기록할 수 없다. [재배포 권한](firmware-redistribution.md)과 실기 검증이 확보되기 전에는 공개하지 않는다.
 

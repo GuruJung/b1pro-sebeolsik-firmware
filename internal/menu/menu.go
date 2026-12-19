@@ -84,7 +84,7 @@ func Describe(p *packagefile.Package) string {
 		detail = "세벌식 390 배포판 · Launcher 미지원\n" +
 			"배포판은 기본 키맵만 사용합니다. 저장된 Launcher 사용자 배정과 매크로를 적용하지 않으며 공장 초기화 때도 지우지 않습니다.\n" + detail
 	}
-	return fmt.Sprintf("%s\n버전 %s · %s\n사양 및 무결성 검사 통과 · SHA-256(패키지) %x", detail, version, p.CreatedAt, p.Digest)
+	return fmt.Sprintf("Keychron B1 Pro ANSI 3434:071A\n%s\n파일 버전 %s · %s\n사양 및 무결성 검사 통과 · SHA-256(패키지) %x", detail, version, p.CreatedAt, p.Digest)
 }
 func (c *Console) yes(question string) bool {
 	// Discard lines pasted ahead of time, including the OS console queue.
@@ -96,7 +96,7 @@ func (c *Console) yes(question string) bool {
 	return ok && s == "1"
 }
 func (c *Console) Confirm(s manager.Summary) bool {
-	fmt.Fprintf(c.Out, "\n[4/6] 최종 확인 · Keychron B1 Pro ANSI 3434:071A\n파일 %s\n%s\n", c.FileLabel(s.Source), Describe(s.Package))
+	fmt.Fprintf(c.Out, "\n[4/6] 최종 확인\n파일 %s\n%s\n", c.FileLabel(s.Source), Describe(s.Package))
 	action := "설치를"
 	if s.Action == "restore" {
 		action = "복원을"

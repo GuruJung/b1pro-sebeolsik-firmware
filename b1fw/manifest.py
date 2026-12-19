@@ -13,6 +13,8 @@ BACKUP = "backup"
 DEVELOPMENT = "development"
 CLASSIC = "sebeolsik390"
 STANDALONE = "sebeolsik390-standalone"
+STANDALONE_VERSION = "1.0.0"
+TESTED_UF2_SHA256 = "50b2535457606dba28b58e2279fbe266ce51492121afd8f8b4d8c4b018244ec1"
 SNAPSHOT = "snapshot"
 
 
@@ -49,7 +51,7 @@ def describe(image, kind, metadata, *, variant=None):
     return {
         "schema_version": 1,
         "package_type": kind,
-        "device": DEVICE,
+        "device": DEVICE.copy(),
         "firmware": {
             "name": "B1 Pro Backup" if backup else "B1 Pro Sebeolsik 390",
             "version": version, "variant": variant,

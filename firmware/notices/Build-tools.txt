@@ -1,0 +1,5 @@
+Build-only provenance. These tools are not shipped in the firmware archive.
+zmkfirmware/zmk-build-arm:3.2@sha256:ca704b1fe68535b9e426aa6c8a800dcec5a4c00576aaf593fbabea0146897a73
+West 0.14.0, CMake 3.24.1, Ninja 1.10.0, Python 3.8.10
+Zephyr SDK 0.15.2, arm-zephyr-eabi GCC 12.1.0
+Compiler headers and libgcc are assessed separately as firmware inputs.

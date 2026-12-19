@@ -15,8 +15,8 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.7.0"
-const help = `B1 Pro 펌웨어 관리자 · 세벌식 390 시험판
+const version = "1.0.0"
+const help = `B1 Pro 펌웨어 관리자 v` + version + ` · 세벌식 390
   b1fw                               숫자 메뉴
   b1fw info                          연결된 키보드 확인
   b1fw backup [--output 폴더]        현재 펌웨어 백업
@@ -123,7 +123,7 @@ func (a app) execute(r manager.Request) int {
 		return 6
 	}
 	if r.Action == "install" && len(a.manager.Key) == 0 {
-		fmt.Fprintln(a.Out, "배포자 공개키가 없는 시험판입니다. 설치할 수 없습니다.")
+		fmt.Fprintln(a.Out, "배포자 공개키가 없어 설치할 수 없습니다.")
 		return 4
 	}
 	if r.Action != "restore" && r.Folder == "" {
@@ -156,7 +156,7 @@ func (a app) interactive() int {
 			continue
 		case "install", "restore", "verify":
 			if action == "install" && len(a.manager.Key) == 0 {
-				fmt.Fprintln(a.Out, "배포자 공개키가 없는 시험판입니다. 설치할 수 없습니다.")
+				fmt.Fprintln(a.Out, "배포자 공개키가 없어 설치할 수 없습니다.")
 				continue
 			}
 			r.Source, ok = a.File(action, []string{a.exeDir, a.defaultFolder}, a.manager.Key)

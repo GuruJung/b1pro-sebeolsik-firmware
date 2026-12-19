@@ -1,0 +1,13 @@
+Keychron B1 Pro ANSI 3434:071A standalone firmware
+
+The opening MIT license covers original project contributions, including
+the input engine, controls, rejection callbacks and integration changes.
+Third-party portions retain the terms listed separately in this document.
+
+We adapted Keychron ZMK for a fixed keymap and a single USB HID interface,
+removed Launcher handling, and changed scanning, settings, BLE, HID,
+key bindings, output routing and LED feedback. The generated b1_kscan.c
+retains the ZMK MIT terms. The generated b1_leds.c retains the Nordic
+5-Clause terms. Zephyr-generated configuration, device handles, interrupt
+tables, syscall wrappers and linker inputs follow the corresponding
+source notices. Compiled archives retain their constituent licenses.

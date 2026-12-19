@@ -1,0 +1,32 @@
+Keychron/zmk c284513085c005edf5f9a52b28c8090cc6ed01d2
+MIT file notices in addition to the repository license
+
+Copyright (c) 2020 The ZMK Contributors
+Copyright (c) 2020-2021 The ZMK Contributors
+Copyright (c) 2021 The ZMK Contributors
+Copyright (c) 2021 Nick Winans
+Copyright (c) 2022 The ZMK Contributors
+Copyright (c) 2023 The ZMK Contributors
+
+hid_usage.h and hid_usage_pages.h
+
+Based on HID Usage Tables 1.21,
+Copyright © 1996-2020, USB Implementers Forum,
+https://www.usb.org/sites/default/files/hut1_21.pdf
+
+stdlib.c and stdlib.h
+
+ANSI C version of strlcpy
+Based on the NetBSD strlcpy man page.
+
+Nathan Myers <ncm-nospam@cantrip.org>, 2003/06/03
+Placed in the public domain.
+
+Nordic Semiconductor ASA LED components (LicenseRef-Nordic-5-Clause)
+The full Nordic 5-Clause terms also appear with the 24G library below.
+
+leds.c (compiled as b1_leds.c with battery feedback changes)
+Copyright (c) 2018-2021 Nordic Semiconductor ASA
+
+led_effect.h
+Copyright (c) 2019-2021 Nordic Semiconductor ASA

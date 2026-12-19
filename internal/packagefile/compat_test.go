@@ -42,6 +42,10 @@ func TestPythonCompatibility(t *testing.T) {
 			}
 		} else if err != nil || p.Kind != kind {
 			t.Fatalf("standalone %s: %v", kind, err)
+		} else if p.Commit != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ||
+			(kind == packagefile.Release && p.Version != "1.0.0") ||
+			(kind == packagefile.Development && p.Version != "") {
+			t.Fatal("standalone build metadata mismatch")
 		}
 	}
 	for _, name := range []string{"unknown", "snapshot", "sebeolsik390-standalone", "backup"} {

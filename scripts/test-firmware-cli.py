@@ -26,8 +26,7 @@ def test_readers(folder):
     env = dict(os.environ, B1FW_COMPAT=str(folder), B1FW_OLD_READER="")
     subprocess.run([*args, "./internal/manager"], cwd=ROOT, env=env, check=True)
     if subprocess.run(["git", "cat-file", "-e", OLD_READER], cwd=ROOT, stderr=subprocess.DEVNULL).returncode:
-        print("SKIP historical Go reader (commit not in checkout)")
-        return
+        raise ValueError("Fetch full history for the historical Go reader compatibility check")
     old = folder / "old"
     archive = subprocess.check_output(["git", "archive", "--format=zip", OLD_READER, "go.mod", "go.sum",
                                        "internal/packagefile", "internal/testfixture",
@@ -52,7 +51,8 @@ def check(folder):
     (folder / "backup.b1fw").write_bytes(package.snapshot(current, board))
     image = synthetic(1, 512)
     for kind, signer in (("release", key), ("development", None)):
-        data = package.create(image, kind, metadata, signer, variant=manifest.STANDALONE)
+        version = manifest.STANDALONE_VERSION if signer else None
+        data = package.create(image, kind, dict(metadata, version=version), signer, variant=manifest.STANDALONE)
         (folder / f"renamed-{kind}.b1fw").write_bytes(data)
     info = package.validate(release, "release", key.public_key()).info
     signature = key.sign(manifest.encode(info))

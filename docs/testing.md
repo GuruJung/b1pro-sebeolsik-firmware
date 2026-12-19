@@ -6,6 +6,7 @@
 - `bash scripts/test-core.sh --sanitize`는 ASan·UBSan, Native 키와 modifier 전수 조합, 무작위 10만 이벤트를 실행한다. `bash scripts/test-reference.sh --all`은 94개 위치, 11,172자, 음절 경계 등 540건과 대표 9개를 libhangul로 검증한다.
 - `bash scripts/test-hid.sh --all`은 Zephyr native_posix_64에서 제조사 hid.c, hid_listener.c, 이벤트 관리자를 직접 사용한다. 변환 모듈 유무에 따른 Native의 6키 및 7키 보고서를 바이트 단위로 비교한다. Shift, 한영 탭, 키 해제, 사용자 지정 Fn, 대상 변경, 포화와 전송 오류도 검사한다. 엔드포인트, 프로필, 키맵은 시험 대역이다. 실제 무선 큐 소비와 타이밍은 검증하지 않는다.
 - `bash scripts/eval.sh`는 위의 핵심 검사, 환경, Mac 도구 빌드, 가상 iPad 대조, 네 대상의 펌웨어와 UF2 전 블록을 확인한다. 배포자 키 환경을 제거하고 각 작업을 1,800초로 제한한다. 호스트와 컨테이너 계열 작업만 병렬로 실행한다. 같은 디렉터리를 사용하는 별도 명령은 동시에 실행하지 않는다. 개별 빌드 순서는 [개발 환경](setup.md#대상별-빌드)을 따른다.
+- [관리자 검사와 배포 준비](desktop-build.md)에 따라 서명 키 없이 `python3 tests/unit/release_test.py`와 `python3 tests/unit/draft_upload_test.py`를 실행한다. 합성 패키지 검사와 모의 GitHub 응답에 대한 초안·해시·중복 업로드 차단을 확인한다. 실제 업로드와 장치 접근은 없다.
 
 ## 두 판의 회귀 검사
 

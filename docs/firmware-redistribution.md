@@ -2,19 +2,59 @@
 
 ## 배포판 공개 후보 검사 · 2026-12-19
 
-**두 판 모두 공개 보류.** [MIT License](../LICENSE)는 권리를 보유한 자체 코드에 적용한다. Launcher 소스를 제거해도 외부 코드와 완성된 펌웨어의 배포 권리는 별도 검토 대상이다. CLI 0.7.0 ZIP에 넣는 자체 `LICENSE`와 Go 관련 `THIRD-PARTY-NOTICES.txt`는 관리자용이다.
+**Keychron B1 Pro ANSI USB `3434:071A` 전용 배포판 1.0.0**에 한해 아래 전제와 고지를 적용해 재배포하기로 했다. [기존판](#기존판의-검토-기록)은 Launcher가 포함되어 공개 보류를 유지한다. 이 문서는 프로젝트의 검토 기록이다. 제조사의 별도 보증이나 법률 의견으로 사용할 수 없다.
 
-### 배포판 검토 결론
+펌웨어 ZIP에는 서명한 `b1pro-071a-standalone.b1fw`와 `b1pro-071a-standalone.notices.txt`를 함께 넣는다. [MIT License](../LICENSE)는 권리를 보유한 자체 코드에 적용한다. 펌웨어 안의 외부 코드에는 아래 조건이 각각 적용된다. 관리자 ZIP의 `LICENSE`와 `THIRD-PARTY-NOTICES.txt`는 관리자용이다.
 
-검토 대상은 [Mac과 Parallels Windows에서 시험한 배포판](release-checks.md#시험에-사용한-빌드)이다. 검증 커밋 `18b8e7e`와 통합 커밋 `0c2111d`의 소스 트리가 같다. 배포판 UF2의 SHA-256은 `50b2535457606dba28b58e2279fbe266ce51492121afd8f8b4d8c4b018244ec1`이다.
+### 검토 범위와 비교 결과
 
-빌드 입력 918개와 플래시에 배치된 라이브러리 오브젝트 272개를 대조했다. 이 빌드에서는 기존판의 GPL Launcher 구현을 Nordic 코드와 함께 링크하지 않았고 Launcher 전용 USB 인터페이스도 제외했다. 사전 컴파일된 2.4GHz 라이브러리 내부의 코드 출처는 미확인이다. `review.json`에는 검토 대기, 고지 누락, 빌드 범위 미승인 항목이 남아 있다.
+[실물 시험본](release-checks.md#시험에-사용한-빌드) `18b8e7e`와 같은 트리의 통합본은 `0c2111d`다. 시험본과 1.0.0 준비 중 다시 빌드한 배포판에서 입력 **918개**의 경로와 SHA-256이 모두 일치했다. 맵, ELF, 설정, 패치 적용 트리, 컴파일 명령, 장치 트리와 도구 버전도 같았다. Ninja 의존성 기록은 빌드별 수정 시각과 항목 순서를 제외하고 일치했다. 이 대조는 최종 커밋에서의 재빌드·서명과 구분한다.
 
-| 구분 | 공개 전 남은 조건 |
+| 검토 대상 | SHA-256 |
 |---|---|
-| 2.4GHz 라이브러리 | [Keychron README](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/README.md)와 [24G 빌드 파일](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/app/src/24G/CMakeLists.txt)만으로는 네 오브젝트 전체의 적용 조건이 명확하지 않다. 제3자가 071A용 업데이트에 포함해 재배포할 수 있는 근거와 필요한 고지를 확인한다. |
-| Nordic LED·Keychron 패치·GCC | LED의 [Nordic 5-Clause](https://github.com/nrfconnect/sdk-nrf/blob/main/LICENSE) 준수, Zephyr 패치의 적용 조건과 변경 표시, 링크된 런타임에 대한 [GCC 예외](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.1.0/COPYING.RUNTIME) 적용 근거를 기록한다. |
-| 타사 고지 | ZMK·Zephyr·Nordic HAL·CMSIS·TinyCrypt의 파일별 조건에 맞춰 고지를 완성한다. TinyCrypt의 ECC 파일은 Kenneth MacKay와 Intel 양쪽 고지를 포함한다. |
+| 시험본과 같은 UF2 | `50b2535457606dba28b58e2279fbe266ce51492121afd8f8b4d8c4b018244ec1` |
+| 이전 검사 방식의 272개 식별자 | `c95a1af771f674033b55e55635d2499c7488ce2d6e93024386d62f66996710c0` |
+| 플래시에 포함된 227개 식별자 | `476fe36c586d247b68138d691a0cd7f924054d6495f120ce5a2807b042867ebd` |
+| 아래 검토를 반영한 빌드 범위 | `3fa1850a655dc2095894ef897bd46c20d2c0ba9709e3ab0c988911cb2157f96c` |
+
+이전 검사는 [주소 열만 읽어](https://github.com/GuruJung/b1pro-sebeolsik-firmware/blob/b5aa8a92d662f9164a5488ce3579091212e67c50/scripts/firmware_audit.py#L185-L197) 일부 디버그·ARM 속성 오프셋을 플래시 주소로 집계했다. 섹션명과 주소가 같은 줄에 있는 항목도 놓칠 수 있었다. 과거 집합 272개를 전수 대조하고, GNU ld 맵의 출력 섹션별 적재 주소와 0보다 큰 입력 크기로 다시 계산했다. ELF의 파일 데이터가 있는 두 `PT_LOAD` 구간은 `[0x1000, 0x331b8)`와 `[0x331b8, 0x3634c)`다. 뒤 구간에는 RAM으로 복사할 초깃값이 들어 있다. 두 빌드에서 모두 272개 중 45개를 제외한 227개가 해당했다.
+
+집계 단위는 고유한 `아카이브(멤버 이름)`이다. 최종 맵에서 디버그 정보 등을 포함해 발견한 전체 식별자는 292개다. 24G 4개와 libgcc 16개를 제외한 272개를 컴파일 명령과 대조했다. Bluetooth 컨트롤러의 `mayfly.c.obj`와 `ticker.c.obj`는 이름마다 원본 경로가 두 개씩 있어 네 파일 모두 검토했다. 아카이브 밖의 직접 입력과 링크에서 빠진 컴파일 입력도 고지 검토에 포함했다.
+
+### 2.4GHz와 LED
+
+[Keychron 빌드 파일](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/app/src/24G/CMakeLists.txt)은 Nordic Semiconductor ASA 2019 저작권과 `LicenseRef-Nordic-5-Clause`를 표시하고 같은 디렉터리의 라이브러리를 링크한다. 반면 [README](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/README.md)는 2.4GHz 통신을 독점 기술로 설명한다. [이번 배포 결정](dev-plans/specs/20261219-b1-pro-071a-release/spec.md)에 따라 **사전 컴파일된 라이브러리를 포함한 `app/src/24G` 전체에 Nordic 5-Clause를 적용한다.** 이 범위는 프로젝트 전제다. 아카이브 내부의 원출처 전부나 제조사의 명시적인 재배포 허락을 확인한 것은 아니다.
+
+- 원본 `lib_nrf_esb_24G.a`의 SHA-256은 `618309d96ca333f4ad6c190e300261513bc7e8bb6d41e979d54f9884d9b315d7`이다. 빌드 사본과 같으며 `esb_ptx`, `jetstr`, `nrf_esb`, `zmk_24g` 네 멤버가 모두 플래시에 포함됐다. 역공학이나 바이너리 수정은 하지 않았다.
+- 맵의 `via_worker`는 `zmk_24g.c.obj`의 `0x255e0`에 있다. `via_set_path`와 `raw_hid_receive`는 각각 `0x86d4`, `0x86f4`에서 [거부 횟수만 세는 자체 구현](../firmware/standalone/reject.c)에 연결된다. 컴파일 경로, 소스 해시, 링크 소유자와 ELF 심볼을 대조했다. Launcher 설정은 꺼졌고 USB HID 인터페이스는 하나다. 기존판의 GPL Launcher 구현·헤더나 전용 USB 인터페이스는 발견되지 않았다.
+- [leds.c](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/app/src/leds.c)와 [led_effect.h](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/app/src/led_effect.h)는 파일 자체에 Nordic 5-Clause를 명시한다. [LED 변경](../firmware/zmk/vendor_hooks.py)은 소스 사본에 적용했다. 원저작권 표시를 유지했다.
+
+[Nordic 조건 원문](https://github.com/nrfconnect/sdk-nrf/blob/v2.3.0/LICENSE) 제1·2항에 따라 소스 고지를 보존하고, 칩 탑재 제품 업데이트의 예외에 의존하지 않고 저작권·조건·면책을 동봉한다. 제3항에 따라 Nordic과 기여자의 명칭을 추천·홍보에 사용하지 않는다. 제4항에 따라 `CONFIG_SOC_NRF52840=y`인 이 Nordic IC 전용 업데이트로 한정한다. 제5항에 따라 해당 조건으로 제공된 바이너리의 역공학·디컴파일·수정·디스어셈블을 금지한다. 다른 조건이나 출처가 확인되면 배포를 중단하고 다시 검토한다.
+
+### 소스와 생성물별 고지
+
+[검토 목록](../firmware/dependencies.json)에 고정 리비전과 [배포 고지](../firmware/notices/)별 SHA-256을 기록했다. 원문에서 주석 기호와 공백을 정리하고 동일한 조건과 면책은 한 번씩 실었다. Zephyr와 CMSIS의 Apache 원문은 마지막 빈 줄만 달라 CMSIS 사본을 공통으로 사용한다. 해당 고정 저장소의 검토 범위에 별도 `NOTICE` 파일은 없었다.
+
+| 입력 | 판단과 근거 |
+|---|---|
+| [Keychron ZMK](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/LICENSE) 129개 | MIT 124개에 ZMK 기여자와 Nick Winans 고지를 적용한다. HID Usage Tables 출처와 Nathan Myers의 퍼블릭 도메인 표기도 보존했다. 별도 표기 없는 `behaviors.dtsi`와 `leds.h`, `workqueue.h`, `version.h`는 포함 목록·선언·버전 정의로 상위 MIT를 적용했다. 나머지 `led_effect.h`는 위 Nordic 조건이다. |
+| [Zephyr](https://github.com/zmkfirmware/zephyr/blob/1ae0eb5ce8adafcec993e6fb8f4eeb6f818a7772/LICENSE) 622개 | Apache-2.0 612개, BSD-3-Clause 5개, BSD-3-Clause-UC 1개, MIT 1개, CC0-1.0 1개다. 식별자 없는 `usb_device.c`는 자체 LPCUSB 3조항을 따르고 `empty_file.c`는 빈 파일이다. [파일별 고지](../firmware/notices/Zephyr-File-Notices.txt)에 USB 헤더와 구현, Regents의 정수 변환·문자열 처리, Rich Felker의 `atoi.c`, CSIRO의 난수 생성기와 원저자 표기를 실었다. `errno.h`의 Berkeley 고지도 유지했다. 오류 문자열 표는 생성되지만 `CONFIG_MINIMAL_LIBC_STRING_ERROR_TABLE`이 꺼져 있고 맵에 그 표가 배치되지 않았다. |
+| [Keychron 패치](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/0001-esb-nrf-fix.patch) 1개 | MIT 저장소의 별도 조건 없는 추가분과 Zephyr 원본의 Apache-2.0을 함께 적용했다. 적용 트리 `85434b2dae462f04b7946d9b78a984e761a65bda`에서 `usb_dc_nrfx.c`의 SOF 처리, `lll.c`의 인터럽트 등록, `bas.c`의 연결별 배터리 알림 변경을 확인했다. 세 파일의 원고지가 유지되고 세 오브젝트가 모두 배치됐다. [Apache 제4조](https://www.apache.org/licenses/LICENSE-2.0#redistribution)에 맞춰 배포 바이너리에 [변경 내역](../firmware/notices/Zephyr-Changes.txt)과 라이선스를 동봉한다. 수정 소스는 배포하지 않는다. |
+| [Nordic HAL](https://github.com/zephyrproject-rtos/hal_nordic/tree/249199ec5a5c31d170659921048764e96d05cc0e/nrfx) 59개 | BSD 3조항 55개는 nrfx의 저작권자 일반 표기와 MDK의 Nordic 명시 문구 및 면책을 구분했다. Apache-2.0인 시스템 파일 네 개는 ARM 고지와 Nordic 변경 문구를 보존했다. |
+| [CMSIS](https://github.com/zephyrproject-rtos/cmsis/blob/093de61c2a7d12dc9253daf8692f61f793a9254a/LICENSE.txt) 5개 | 수정하지 않은 Arm 헤더 모두 Apache-2.0이다. 파일별 연도와 권리자를 보존했다. |
+| [TinyCrypt](https://github.com/zephyrproject-rtos/tinycrypt/tree/3e9a49d2672ec01435ffbf0d788db6d95ef28de0/lib) 14개 | 전부 Intel BSD 3조항을 적용한다. ECC 관련 다섯 파일은 Kenneth MacKay BSD 2조항도 요구한다. [두 고지](../firmware/notices/TinyCrypt.txt)를 함께 제공한다. |
+| 생성물 75개와 자체 입력 9개 | 아카이브 32개와 직접 입력 오브젝트 4개에는 원천별 조건이 유지된다. C 파일 5개, 헤더 26개와 링커 조각 8개는 Zephyr 생성기, [ZMK 변환](../firmware/standalone/generate.py)과 [훅](../firmware/zmk/vendor_hooks.py)을 대조했다. `b1_kscan.c`는 ZMK MIT, `b1_leds.c`는 Nordic 조건이다. 자체 변환 코어·제어·콜백·어댑터와 자체 변경분에만 프로젝트 MIT를 적용한다. |
+
+### 컴파일러와 런타임
+
+고정 빌드 이미지, West 0.14.0, CMake 3.24.1, Ninja 1.10.0, Python 3.8.10 및 [참고 설정](../firmware/zmk/config/LICENSE.reference)은 빌드·참고용이다. 이들 도구 자체는 첨부하지 않는다. Zephyr SDK 0.15.2에서 가져온 두 헤더와 런타임 한 개는 918개에 포함한다. 세 파일의 해시와 SDK에 들어 있는 GPLv3 및 GCC 예외 원문을 대조했다.
+
+- GCC 12.1.0의 [stdarg.h](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.1.0/gcc/ginclude/stdarg.h)와 [stddef.h](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.1.0/gcc/ginclude/stddef.h)는 GPL v3 이상 및 런타임 예외 3.1을 명시한다.
+- `thumb/v7e-m/nofp/libgcc.a`에서 선택한 16개를 [libgcc2.c](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.1.0/libgcc/libgcc2.c)의 정수 연산·변환 3개와 [ARM 구현](https://github.com/gcc-mirror/gcc/tree/releases/gcc-12.1.0/libgcc/config/arm)의 `lib1funcs.S` 1개, `bpabi.S` 2개, `ieee754-df.S` 6개, `ieee754-sf.S` 4개로 추적했다. 모두 같은 예외를 명시한다. 실제 플래시에는 `_aeabi_uldivmod.o`, `_dvmd_tls.o`, `_udivmoddi4.o` 세 개의 코드가 남았다.
+- [예외 3.1 제0·1항](https://spdx.org/licenses/GCC-exception-3.1.html)과 [FSF 해설](https://www.gnu.org/licenses/gcc-exception-3.1-faq.html)은 별도 컴파일한 코드까지 각 컴파일 과정의 적격성을 요구한다. 런타임과 독립적으로 작성되어 인터페이스를 사용하는 모듈들의 결합 이미지에 한정해 검토했다. 런타임 자체를 별도로 배포하지 않는다. 빌드의 컴파일 명령 289건은 모두 SDK의 `arm-zephyr-eabi-gcc`를 사용했고 비호환 플러그인이나 중간 표현의 외부 처리를 나타내는 옵션은 없었다.
+- 24G 조건과 별개로, 네 오브젝트가 각각 제공하는 컴파일러 표기 `DW_AT_producer`를 확인했다. 모두 GNU C99 12.2.0, Cortex-M4 Thumb, 소프트웨어 부동소수점, `-Os`와 `-std=c99`를 기록하고 있다. [GCC 12.2 문서](https://gcc.gnu.org/onlinedocs/gcc-12.2.0/gcc/Debugging-Options.html), [옵션 기록 코드](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.2.0/gcc/opts.cc)와 [옵션 정의](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.2.0/gcc/common.opt)를 대조했다. 기본 기록 대상인 `-fplugin`이나 `-flto`는 나타나지 않았다.
+
+이 자료를 근거로 통상적인 GCC 컴파일 후 독립 모듈을 링크한 경우로 판단해 런타임 예외를 적용했다. **컴파일러 표기는 제조사의 전체 빌드 기록을 대신할 수 없다.** 공개되지 않은 도구 개입 여부까지 보증하지 않는다. GCC 중간 표현에 GPL 비호환 도구가 개입했다는 증거나 다른 빌드 조건이 발견되면 해당 아카이브의 빌드 자료 또는 별도 허락을 확인하기 전까지 이 판단을 재사용하지 않는다.
 
 ### 실제 빌드와 검토 목록
 
@@ -27,11 +67,7 @@
 | `build-record.sha256` | 커밋·작업 트리 상태, UF2와 해시 기록, 설정과 inventory의 일치 여부. inventory는 ELF, 맵, DTS, 설정, 명령, 헤더 의존성, manifest, UF2와 연결된다. |
 | `review.json` | 검토 범위와 판정 사유. 입력을 구성 요소별로 나누고 경로와 내용 해시를 함께 대조한다. 플래시 범위에 배치된 아카이브 멤버 집합의 개수와 해시도 기록한다. |
 
-`LOAD`와 헤더 목록은 보수적으로 검토 범위에 넣는다. 실제 링크 여부는 최종 맵의 플래시 배치, 소스와 파일별 고지를 함께 검토한다. [생성기](../firmware/standalone/generate.py)가 바꾼 부분과 Launcher 디렉터리 밖에 남을 수 있는 파생 코드도 확인한다.
-
-- Keychron ZMK 및 Zephyr의 최상위 고지만으로 파일별 검토를 마칠 수 없다. LED와 Nordic HAL·MDK, CMSIS, TinyCrypt, 제조사 패치, 생성 소스와 링크 결과를 대조한다.
-- 변경하지 않은 2.4GHz 아카이브의 `via_worker`는 두 콜백을 요구한다. 배포판은 [거부 횟수만 세는 코드](../firmware/standalone/reject.c)의 SHA-256, 컴파일 출처, 두 함수의 링크 위치와 ELF 심볼을 검사한다. 이 구현에는 Launcher 요청 처리나 전송·저장 기능이 없다. 아카이브 내부 구현과 재배포 권리는 확인되지 않았다.
-- [빌드 이미지](../scripts/common.sh)의 식별자와 west·CMake·Ninja·Python 버전을 기록한다. Zephyr SDK 0.15.2 헤더와 GCC 12.1.0의 `libgcc.a`는 펌웨어 입력으로 따로 검토한다. `libgcc.a`, 2.4GHz 아카이브, Zephyr 패치와 적용 트리의 고정값을 확인한다. 참고 프로젝트와 빌드 전용 도구의 고지는 펌웨어에 포함하는 고지와 구분한다.
+검토 범위에는 입력별 경로와 내용, 사용한 도구·고정 리비전, 배치된 멤버 집합, UF2와 설정 외에 맵·ELF·컴파일 명령 등 재현 가능한 증거의 해시도 포함한다. Ninja 원본 로그는 실행마다 시각이 바뀌므로 실행별 inventory와 대조하고, 추출된 의존성 집합과 파일 해시를 검토 범위에 반영한다. 전체 검토 목록 자체의 해시와 각 실행의 증거 해시는 별도로 기록한다.
 
 ### 개발 빌드와 공개 후보
 
@@ -39,7 +75,7 @@
 unset B1FW_SIGNING_KEY
 bash scripts/build-firmware.sh standalone
 python3 scripts/firmware_audit.py check
-# 공개 후보 사전 검사. 미검토 항목이 남아 있는 현재는 종료 코드 1이다.
+# 정식 서명 전에만 실행한다. 기존 감사 출력과 고지를 무효화한다.
 python3 scripts/firmware_audit.py release
 ```
 
@@ -49,7 +85,7 @@ python3 scripts/firmware_audit.py release
 
 Mac과 Parallels Windows에서는 별도 시험 키로 서명한 로컬 시험본을 설치하고 기존판을 복원했다. 일반 관리자는 시험 서명을 거부했다. [두 환경의 사후 코드 대조](release-checks.md)는 이 시험본의 기록 결과만 확인한다.
 
-정식 배포 키를 사용한 배포판 서명과 그 후보의 실물 검증은 보류 중이다. 권리와 고지 검사를 통과한 뒤에도 [최종 후보의 설치·복원과 공개 승인](release-checks.md#배포-조건)을 별도로 확인한다.
+1.0.0은 [배포 조건](release-checks.md#배포-조건)에 따라 위 시험본의 UF2 일치와 기록 안전 절차 보존을 요구한다. 정식 서명본을 실물에 다시 기록하지 않는다. 서명 후에는 읽기 전용으로 감사 자료와 동봉 고지를 대조한다. `check`와 `release`는 모두 이전 감사 출력과 고지를 지우므로 이 단계에서 다시 실행하지 않는다. 감사 보고서와 원시 UF2는 공개 파일에 넣지 않는다.
 
 ## 기존판의 검토 기록
 

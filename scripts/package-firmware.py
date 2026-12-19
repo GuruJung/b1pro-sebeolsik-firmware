@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 import firmware_audit
+from distribution import check_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from b1fw import manifest, package, signature
@@ -15,8 +16,7 @@ HISTORY = {"00b258b65f5900ead3532d6223ac291db5021190336c5655afd852dc51e4b6f5":
            "ea6c362f39e94113e0f5bc06ab2c25bf4630365c"}
 
 
-def signer():
-    path = os.environ.get("B1FW_SIGNING_KEY")
+def signer(path):
     if not path:
         return None
     from cryptography.hazmat.primitives import serialization
@@ -29,7 +29,7 @@ def signer():
     return key
 
 
-def checked_build(target):
+def checked_build(target, signing):
     directory = Path("build") / target
     image_path = Path(f"build/b1pro-071a-{target}.uf2")
     standalone = target == "standalone"
@@ -48,7 +48,7 @@ def checked_build(target):
             or image != image_path.read_bytes()):
         raise ValueError("세벌식 빌드 기록이 일치하지 않습니다.")
     if files["source-status"] not in (b"clean\n", b"dirty\n") or (
-            os.environ.get("B1FW_SIGNING_KEY") and files["source-status"] != b"clean\n"):
+            signing and files["source-status"] != b"clean\n"):
         raise ValueError("서명하려면 소스 변경을 커밋한 뒤 다시 빌드하세요.")
     config = files[".config"].decode().splitlines()
     expected = {"CONFIG_B1_SEBEOL": "y", "CONFIG_SHIELD_KEYCHRON_B1_US_N": "y",
@@ -70,6 +70,8 @@ def main():
     group.add_argument("--standalone", action="store_true")
     group.add_argument("--legacy", type=Path)
     args = parser.parse_args()
+    # The path is needed only by the signer, never by child processes.
+    key_path = os.environ.pop("B1FW_SIGNING_KEY", None)
     if args.standalone:
         firmware_audit.invalidate()
     variant = manifest.STANDALONE if args.standalone else manifest.CLASSIC
@@ -81,7 +83,7 @@ def main():
         dest = Path("build/b1pro-071a-sebeolsik390-legacy")
         version = "1.0.2-ZK"
     else:
-        image, commit, dest = checked_build("standalone" if args.standalone else "sebeolsik390")
+        image, commit, dest = checked_build("standalone" if args.standalone else "sebeolsik390", bool(key_path))
         version = None
     dest.parent.mkdir(exist_ok=True)
     path = dest.with_suffix(".b1fw")
@@ -89,20 +91,28 @@ def main():
     firmware_audit.safe_output(path)
     firmware_audit.safe_output(metadata)
     if args.standalone:
-        report, _ = firmware_audit.preflight(release=bool(os.environ.get("B1FW_SIGNING_KEY")))
+        report, _ = firmware_audit.preflight(release=bool(key_path))
         if report["source_commit"] != commit or report["evidence"]["zmk.uf2"] != sha256(image).hexdigest():
             raise ValueError("검사한 배포판과 패키지 입력이 다릅니다.")
-    if not args.legacy and os.environ.get("B1FW_SIGNING_KEY") and subprocess.check_output(
+    if not args.legacy and key_path and subprocess.check_output(
             ["git", "status", "--porcelain"]):
         raise ValueError("서명 전 소스 변경을 커밋한 뒤 다시 빌드하세요.")
-    key = signer()
+    if args.standalone and key_path:
+        check_source(commit)
+        if sha256(image).hexdigest() != manifest.TESTED_UF2_SHA256:
+            raise ValueError("실물 시험본과 다른 배포판에는 서명할 수 없습니다.")
+    key = signer(key_path)
     kind = manifest.RELEASE if key else manifest.DEVELOPMENT
+    if args.standalone and key:
+        version = manifest.STANDALONE_VERSION
     data = package.create(image, kind, dict(source_commit=commit, version=version,
                                             created_at=manifest.timestamp()), key, variant=variant)
-    verified = package.validate(data, kind, key.public_key() if key else None)
+    verified = (package.standalone_release(data, commit, image) if args.standalone and key else
+                package.validate(data, kind, key.public_key() if key else None))
     try:
         if args.standalone and key:
             firmware_audit.publish(path, data)
+            check_source(commit)
         firmware_audit.write_output(metadata, manifest.encode(verified.info))
         firmware_audit.write_output(path, data)
         saved = package.load(path, kind, key.public_key() if key else None)

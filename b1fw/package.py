@@ -82,6 +82,17 @@ def validate(data, kind, public_key=None):
     return package
 
 
+def standalone_release(data, commit, image):
+    """Apply the current publication policy without narrowing the v1 reader."""
+    candidate = validate(data, RELEASE, signature.embedded_key())
+    info = candidate.info
+    uf2.require(info["firmware"]["variant"] == manifest.STANDALONE
+                and info["firmware"]["version"] == manifest.STANDALONE_VERSION
+                and info["build"]["source_commit"] == commit
+                and candidate.image == image, "배포판 버전, 빌드 또는 펌웨어 불일치")
+    return candidate
+
+
 def load(path: Path, kind, public_key=None):
     if path.suffix.lower() != ".b1fw" or not path.is_file():
         raise ValueError("컴퓨터에 저장된 .b1fw 파일을 선택하세요.")

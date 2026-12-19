@@ -79,7 +79,7 @@ func Parse(data []byte, key ed25519.PublicKey) (*Package, error) {
 	}
 	if p.Kind == Release {
 		if len(key) != ed25519.PublicKeySize {
-			return nil, errors.New("이 시험판에는 배포자 공개키가 없어 설치 파일의 서명을 확인할 수 없습니다.")
+			return nil, errors.New("배포자 공개키가 없어 설치 파일의 서명을 확인할 수 없습니다.")
 		}
 		if !ed25519.Verify(key, raw, sig) {
 			return nil, errors.New("배포자 전자서명이 올바르지 않습니다.")

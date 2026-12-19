@@ -1,0 +1,76 @@
+name: Stage CLI ZIPs
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: '검증한 main의 전체 커밋 SHA'
+        required: true
+        type: string
+      draft_id:
+        description: '기존 v1.0.0 초안 ID (숫자)'
+        required: true
+        type: string
+      target:
+        description: '전체 또는 누락된 관리자 한 개'
+        required: true
+        type: choice
+        default: all
+        options: [all, macos-arm64, macos-amd64, windows-amd64]
+
+permissions: {}
+
+concurrency:
+  group: stage-cli-v1
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'GuruJung/b1pro-sebeolsik-firmware' &&
+      github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        target: ${{ fromJSON(inputs.target == 'all' && '["macos-arm64","macos-amd64","windows-amd64"]' || format('[{0}]', toJSON(inputs.target))) }}
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-latest","macos-amd64":"macos-15-intel","windows-amd64":"windows-latest"}')[matrix.target] }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go mod download
+      - run: go mod verify
+      - name: Build and test extracted macOS CLI
+        id: mac
+        if: runner.os == 'macOS'
+        run: bash scripts/build-firmware-cli.sh --release
+      - name: Build and test extracted Windows CLI
+        id: windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\scripts\build-firmware-cli.ps1 -Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Check main and attach only this tested CLI to the existing draft
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          TESTED_SHA256: ${{ steps.mac.outputs.sha256 || steps.windows.outputs.sha256 }}
+          TARGET: ${{ matrix.target }}
+        run: python scripts/draft_upload.py

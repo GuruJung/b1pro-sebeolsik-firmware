@@ -204,77 +204,97 @@
   },
   "components": {
     "zmk": {
-      "license": "MIT + file-specific",
-      "basis": "Top-level only. Audit modified files, Nordic LED terms and remaining code provenance.",
+      "license": "MIT, LicenseRef-Nordic-5-Clause (LED)",
+      "basis": "Keychron/zmk LICENSE and 124 MIT files, four unmarked include, declaration or version files under the repository MIT. Original LED headers use Nordic terms reproduced with 24G. Launcher excluded.",
       "notices": {
-        ".local/sources/usjis/workspace/firmware/zmk/LICENSE": "05e785a4c222b9213b452f1a2cd8b3f8ce95a56c1b77a7ca8525d0f7eb7f77b1"
+        "firmware/notices/ZMK-Attribution.txt": "8058f32bec1b90ad1193c1ea7388f57dc9dae7607f21a6cf7ffcd0062437efaf",
+        "firmware/notices/ZMK-MIT.txt": "05e785a4c222b9213b452f1a2cd8b3f8ce95a56c1b77a7ca8525d0f7eb7f77b1"
       },
-      "approved": false,
+      "approved": true,
       "role": "sources"
     },
     "zephyr": {
-      "license": "Apache-2.0 + file-specific",
-      "basis": "Review file headers, NOTICE and modification statements.",
+      "license": "Apache-2.0, BSD-3-Clause, BSD-3-Clause-UC, MIT, CC0-1.0",
+      "basis": "612 Apache headers or source files, USB LPCUSB notices (including untagged usb_device.c), minimal libc Regents and Felker notices, CC0 xoshiro, zero-byte empty_file.c. No applicable standalone NOTICE. Apache text shared with CMSIS and Nordic MDK.",
       "notices": {
-        ".local/sources/usjis/workspace/firmware/zephyr/LICENSE": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+        "firmware/notices/Apache-2.0.txt": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+        "firmware/notices/Zephyr-File-Notices.txt": "ab63855d18035ba88f600aa695cb257c841f9a25479b74da0a2c8a357e17f0e7"
       },
-      "approved": false,
+      "approved": true,
       "role": "sources"
     },
     "modules/hal/nordic": {
-      "license": "BSD-3-Clause + file-specific",
-      "basis": "Review nrfx, MDK and header notices.",
-      "notices": {},
-      "approved": false,
+      "license": "BSD-3-Clause, Apache-2.0",
+      "basis": "55 BSD headers or sources with distinct nrfx and MDK conditions. Four Apache system files retain ARM attribution and Nordic modification notice.",
+      "notices": {
+        "firmware/notices/Nordic-HAL.txt": "709eb2080f3008c3965e661a0b3d997620b2eb44beacba26d2e70f2048d7a59c"
+      },
+      "approved": true,
       "role": "sources"
     },
     "modules/hal/cmsis": {
-      "license": "Apache-2.0 + file-specific",
-      "basis": "Check included CMSIS headers and copyright notices.",
-      "notices": {},
-      "approved": false,
+      "license": "Apache-2.0",
+      "basis": "Five Arm headers under CMSIS LICENSE.txt. Unmodified, no applicable NOTICE. Full license with Zephyr.",
+      "notices": {
+        "firmware/notices/CMSIS.txt": "5bbe838250e7ef822c8b27d178755595e74715c8327ff9bf63acd54834f5a529"
+      },
+      "approved": true,
       "role": "headers"
     },
     "modules/crypto/tinycrypt": {
-      "license": "BSD-3-Clause + file-specific",
-      "basis": "Check selected headers and source files.",
-      "notices": {},
-      "approved": false,
+      "license": "BSD-3-Clause (Intel), BSD-2-Clause (Kenneth MacKay)",
+      "basis": "Intel terms in all 14 source and header inputs. Five ECC inputs additionally carry the Kenneth MacKay notice.",
+      "notices": {
+        "firmware/notices/TinyCrypt.txt": "09dfc35a99fdd8ac096b8d6c0dbef18c404ce2d7fdd72031780882dc1819913f"
+      },
+      "approved": true,
       "role": "sources"
     },
     "zmk/0001-esb-nrf-fix.patch": {
-      "license": "pending",
-      "basis": "Keychron updates to Zephyr require a separate modification review.",
-      "notices": {},
-      "approved": false,
+      "license": "Apache-2.0 (Zephyr), MIT (Keychron additions)",
+      "basis": "Keychron MIT tree patch to usb_dc_nrfx.c, lll.c and bas.c. Original Apache headers remain, changes identified for binary recipients. No patched source distribution.",
+      "notices": {
+        "firmware/notices/Zephyr-Changes.txt": "fc0a57e864ea46008d400a91c493780949d0fdc9bbb4a230eb5f68ab94cfc08d"
+      },
+      "approved": true,
       "role": "patch"
     },
     "zmk/app/src/24G/lib_nrf_esb_24G.a": {
-      "license": "pending",
-      "basis": "No verified redistribution terms for all four linked objects. Includes via_worker. Two required callbacks only count rejected traffic.",
-      "notices": {},
-      "approved": false,
+      "license": "LicenseRef-Nordic-5-Clause (project assumption)",
+      "basis": "Apply 24G/CMakeLists.txt terms to the directory including all four prebuilt objects, as a project assumption despite README proprietary wording. No express vendor confirmation. Unmodified library for nRF52840 only. via_worker callbacks resolve only to reject.c.",
+      "notices": {
+        "firmware/notices/24G.txt": "f8843b7c316400c8a131d1701edf2e2c6f736eeab7608902ff609681b67dc4bc",
+        "firmware/notices/Nordic-5-Clause.txt": "47d92141c69e74a0166c319a41e5005ce2b87f0498e5dbd5a0c5a34f9ef63954"
+      },
+      "approved": true,
       "role": "prebuilt"
     },
     "libgcc": {
-      "license": "GPL-3.0 + runtime exception under review",
-      "basis": "GCC 12.1.0 runtime exception eligibility needs verification.",
-      "notices": {},
-      "approved": false,
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "basis": "SDK GCC 12.1.0 COPYING.RUNTIME and ARM libgcc source notices cover all 16 selected members (three placed). Independent modules, normal SDK compilation and GNU C99 12.2.0 producer options for all four prebuilt units support eligibility. See docs/firmware-redistribution.md for limits.",
+      "notices": {
+        "firmware/notices/GCC-COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "firmware/notices/GCC-Runtime.txt": "e29d04c1251531efcb5b3cb6d585d98e40141c762b6b63fa7340d951ab21f22d"
+      },
+      "approved": true,
       "role": "runtime"
     },
     "sdk": {
-      "license": "pending",
-      "basis": "Zephyr SDK 0.15.2 compiler headers and runtime.",
-      "notices": {},
-      "approved": false,
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "basis": "Zephyr SDK 0.15.2 GCC 12.1.0 stdarg.h and stddef.h both expressly grant exception 3.1. Same combination and compilation review as libgcc. Full terms under libgcc.",
+      "notices": {
+        "firmware/notices/GCC-Headers.txt": "981dd798baaf37e0a8d78bec37033418e6a978e09ae4d7f6374abb02a6251e5b"
+      },
+      "approved": true,
       "role": "headers"
     },
     "builder": {
-      "license": "pending",
-      "basis": "zmkfirmware/zmk-build-arm image including west, CMake, Ninja, Python and cross compiler. Build only.",
-      "notices": {},
-      "approved": false,
+      "license": "Build tools only (not redistributed)",
+      "basis": "Pinned image, west, CMake, Ninja, Python and cross compiler run locally. No tool binary in the firmware. SDK headers and runtime evaluated separately.",
+      "notices": {
+        "firmware/notices/Build-tools.txt": "c16e9979bc119c7bbe721e38c84842458edfbbda54e611b25ddd487fc36ed94b"
+      },
+      "approved": true,
       "role": "build-only"
     },
     "reference": {
@@ -287,14 +307,16 @@
       "role": "build-only"
     },
     "generated": {
-      "license": "pending",
-      "basis": "Review generated and linked objects against their source and map.",
-      "notices": {},
-      "approved": false,
+      "license": "MIT, Apache-2.0, LicenseRef-Nordic-5-Clause and underlying component terms",
+      "basis": "32 archives and four direct objects traced to their build inputs. Five C files, 26 headers and eight linker fragments from Zephyr generators, ZMK and project hooks. Source notices apply, including Nordic b1_leds.c.",
+      "notices": {
+        "firmware/notices/Generated.txt": "afee45858745049e12144ea7fe9145b2a100081b3b00e3408ebd284b7997190e"
+      },
+      "approved": true,
       "role": "generated"
     }
   },
-  "reviewed_scope_sha256": null,
+  "reviewed_scope_sha256": "3fa1850a655dc2095894ef897bd46c20d2c0ba9709e3ab0c988911cb2157f96c",
   "reject_sha256": "eb5f1e4ab7d6b331b2702b8162ade79d8cbce56c4def8123ccd746cc911fb906",
   "runtime_sha256": "48a9a5904117259af5a193639e30b2bef6f5d8e1eb415507e6a8d50db2b46f20",
   "patched_tree": "85434b2dae462f04b7946d9b78a984e761a65bda"
