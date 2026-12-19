@@ -10,6 +10,7 @@ import (
 	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/testfixture"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,6 +102,32 @@ func TestBackupOnly(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestUSBReenumeration(t *testing.T) {
+	for _, action := range []string{"backup", "install", "restore"} {
+		t.Run(action, func(t *testing.T) {
+			s, m, r := setup(t, action)
+			gap := false
+			s.stageHook = func(stage Stage) {
+				gap = stage == FirstVisit || stage == Return || stage == SecondVisit
+			}
+			s.scanHook = func(scan *device.Scan) {
+				if gap {
+					*scan = device.Scan{}
+					gap = false
+				}
+			}
+			want := 1
+			if action == "backup" {
+				want = 0
+			}
+			if f := m.Run(t.Context(), r, s); f != nil || s.writes != want || s.approvals != want {
+				t.Fatalf("failure %v, writes %d, approvals %d", f, s.writes, s.approvals)
+			}
+		})
+	}
+}
+
 func TestRestoreWithoutCurrent(t *testing.T) {
 	s, m, r := setup(t, "restore")
 	s.readError = true
@@ -258,5 +285,150 @@ func TestFilesRemovedDuringFinalDeviceCheck(t *testing.T) {
 				t.Fatalf("%v wrote %d", f, s.writes)
 			}
 		})
+	}
+}
+
+type remountScenario struct {
+	*scenario
+	polls int
+	fail  bool
+}
+
+func (s *remountScenario) ScanForReturn(b device.Boot) (device.Scan, error) {
+	s.polls++
+	if s.fail || b != s.b {
+		return device.Scan{}, errors.New("unexpected device")
+	}
+	if s.polls == 1 {
+		return device.Scan{}, nil
+	}
+	return s.Scan()
+}
+
+func TestWaitDuringEject(t *testing.T) {
+	for _, action := range []string{"install", "restore"} {
+		for _, mode := range []string{"return", "error", "cancel", "swapped"} {
+			t.Run(action+"/"+mode, func(t *testing.T) {
+				s, m, r := setup(t, action)
+				p := &remountScenario{scenario: s, fail: mode == "error"}
+				m.Device = p
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				m.pause = func(context.Context) {
+					if mode == "cancel" {
+						cancel()
+					}
+					if mode == "swapped" {
+						s.k.Serial = "OTHER9876"
+					}
+				}
+				f := m.Run(ctx, r, s)
+				if mode == "return" {
+					if f != nil || s.approvals != 1 || s.writes != 1 || p.polls != 3 {
+						t.Fatalf("unexpected normal return: %v, polls %d", f, p.polls)
+					}
+				} else if f == nil || s.approvals != 0 || s.writes != 0 {
+					t.Fatal("unsafe approval or write")
+				}
+			})
+		}
+	}
+}
+
+type transferFailure struct {
+	*scenario
+	err    error
+	status []string
+}
+
+func (d *transferFailure) Write(b device.Boot, data []byte, guard func() error) error {
+	if err := d.scenario.Write(b, data, guard); err != nil {
+		return err
+	}
+	return d.err
+}
+func (d *transferFailure) Status(st Stage, msg string) {
+	d.status = append(d.status, msg)
+	d.scenario.Status(st, msg)
+}
+func TestUncertainTransferChecksUSBWithoutRetry(t *testing.T) {
+	for _, op := range []string{"install", "restore"} {
+		for _, cause := range []error{device.ErrTransfer, device.ErrSync, device.ErrClose} {
+			for _, state := range []string{"returned", "missing", "swapped"} {
+				s, m, r := setup(t, op)
+				d := &transferFailure{scenario: s, err: cause}
+				m.Device = d
+				s.unplug = state == "missing"
+				s.scanHook = func(scan *device.Scan) {
+					if state == "swapped" && s.writes > 0 {
+						scan.Keyboards[0].Serial = "OTHER1234"
+					}
+				}
+				f := m.Run(t.Context(), r, d)
+				out := strings.Join(d.status, "\n")
+				if f == nil || f.Code != 8 || s.writes != 1 || s.approvals != 1 || !strings.Contains(out, cause.Error()) || strings.Contains(out, "파일 전송 완료") {
+					t.Fatalf("%s %s: %v writes=%d", op, state, f, s.writes)
+				}
+				if strings.Contains(f.Message, "USB 재연결을 확인했습니다") != (state == "returned") {
+					t.Fatal("wrong reconnect status", state)
+				}
+				if strings.Contains(f.Message, "재부팅") != (state == "returned" && cause == device.ErrSync) {
+					t.Fatal("unexpected reboot guidance", state, cause)
+				}
+			}
+		}
+	}
+}
+
+type unmountScenario struct {
+	*scenario
+	calls  int
+	result string
+	guide  string
+}
+
+func (s *unmountScenario) UnmountReadOnly(ctx context.Context, b device.Boot) (bool, error) {
+	s.calls++
+	if b != s.b || s.approvals != 0 || s.writes != 0 || s.result == "replaced" {
+		return false, errors.New("changed")
+	}
+	return s.result == "success", nil
+}
+func (s *unmountScenario) Status(st Stage, msg string) {
+	if st == Return {
+		s.guide = msg
+	}
+	s.scenario.Status(st, msg)
+}
+func TestReadOnlyReturnGuide(t *testing.T) {
+	for _, action := range []string{"backup", "install", "restore"} {
+		for _, result := range []string{"success", "busy", "replaced", "read failed"} {
+			if action == "restore" && result == "read failed" {
+				continue
+			}
+			t.Run(action+"/"+result, func(t *testing.T) {
+				base, m, r := setup(t, action)
+				s := &unmountScenario{scenario: base, result: result}
+				s.readError = result == "read failed"
+				m.Device = s
+				f := m.Run(t.Context(), r, s)
+				if result == "read failed" || result == "replaced" {
+					if f == nil || s.writes != 0 || s.approvals != 0 || s.guide != "" || s.readError && s.calls != 0 {
+						t.Fatal("proceeded after failure")
+					}
+					return
+				}
+				want := 1
+				if action == "backup" {
+					want = 0
+				}
+				if f != nil || s.calls != 1 || s.writes != want || s.approvals != want ||
+					strings.Contains(s.guide, "마운트 해제 완료") != (result == "success") ||
+					strings.Contains(s.guide, "디스크 유틸리티") != (result == "busy") ||
+					strings.Contains(s.guide, "최종 확인") != (action != "backup") || !strings.Contains(s.guide, "5초간") {
+					t.Fatalf("failure=%v calls=%d guide=%s", f, s.calls, s.guide)
+				}
+			})
+		}
 	}
 }

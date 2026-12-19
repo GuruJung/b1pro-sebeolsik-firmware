@@ -80,7 +80,7 @@ func (m Manager) Detect() (device.Keyboard, *Failure) {
 	return k, nil
 }
 
-func (m Manager) wait(ctx context.Context, limit time.Duration, match func(device.Scan) (bool, *Failure)) *Failure {
+func (m Manager) wait(ctx context.Context, limit time.Duration, scanDevice func() (device.Scan, error), match func(device.Scan) (bool, *Failure)) *Failure {
 	now := m.now
 	if now == nil {
 		now = time.Now
@@ -90,7 +90,7 @@ func (m Manager) wait(ctx context.Context, limit time.Duration, match func(devic
 		if ctx.Err() != nil {
 			return canceled
 		}
-		scan, err := m.Device.Scan()
+		scan, err := scanDevice()
 		if err != nil {
 			return changed
 		}
@@ -116,7 +116,13 @@ func (m Manager) wait(ctx context.Context, limit time.Duration, match func(devic
 	return timeout
 }
 func (m Manager) boot(ctx context.Context, k device.Keyboard, writing bool) (b device.Boot, fail *Failure) {
-	fail = m.wait(ctx, 120*time.Second, func(s device.Scan) (bool, *Failure) {
+	scan := m.Device.Scan
+	if poller, ok := m.Device.(interface {
+		ScanForBoot(device.Keyboard) (device.Scan, error)
+	}); ok {
+		scan = func() (device.Scan, error) { return poller.ScanForBoot(k) }
+	}
+	fail = m.wait(ctx, 120*time.Second, scan, func(s device.Scan) (bool, *Failure) {
 		if len(s.Boots) == 0 && (len(s.Keyboards) == 0 || len(s.Keyboards) == 1 && s.Keyboards[0] == k) {
 			return false, nil
 		}
@@ -135,7 +141,13 @@ func (m Manager) boot(ctx context.Context, k device.Keyboard, writing bool) (b d
 }
 
 func (m Manager) normal(ctx context.Context, previous device.Keyboard, b device.Boot, limit time.Duration) (k device.Keyboard, fail *Failure) {
-	fail = m.wait(ctx, limit, func(s device.Scan) (bool, *Failure) {
+	scan := m.Device.Scan
+	if poller, ok := m.Device.(interface {
+		ScanForReturn(device.Boot) (device.Scan, error)
+	}); ok {
+		scan = func() (device.Scan, error) { return poller.ScanForReturn(b) }
+	}
+	fail = m.wait(ctx, limit, scan, func(s device.Scan) (bool, *Failure) {
 		if len(s.Keyboards) == 0 && (len(s.Boots) == 0 || len(s.Boots) == 1 && s.Boots[0] == b) {
 			return false, nil
 		}
@@ -159,7 +171,37 @@ func (m Manager) safeFolder(b device.Boot, f *backup.Folder) bool {
 	return err == nil && !same && f.Valid()
 }
 
-const returnGuide = "NRF52BOOT 드라이브를 안전하게 꺼낸 뒤 같은 USB 포트에 다시 연결하세요. 키보드가 일반 모드로 돌아오면 자동으로 인식합니다."
+func (m Manager) guideReturn(ctx context.Context, first device.Boot, writing bool, ui UI) *Failure {
+	if ctx.Err() != nil {
+		return canceled
+	}
+	guide := "NRF52BOOT를 안전하게 꺼내세요."
+	if disk, ok := m.Device.(interface {
+		UnmountReadOnly(context.Context, device.Boot) (bool, error)
+	}); ok {
+		ui.Status(Info, "읽기 전용 검사가 끝났습니다. NRF52BOOT 마운트 해제 중입니다. 케이블을 유지하세요.")
+		done, err := disk.UnmountReadOnly(ctx, first)
+		if ctx.Err() != nil {
+			return canceled
+		}
+		if err != nil {
+			return changed
+		}
+		if done {
+			guide = "NRF52BOOT 마운트 해제 완료. Finder에서 꺼낼 필요가 없습니다."
+		} else {
+			guide = "자동 마운트 해제를 확인하지 못했습니다. 디스크 유틸리티에서 이 키보드의 NRF52BOOT가 마운트돼 있으면 마운트 해제하세요. 해제를 확인한 뒤에만 다음 단계로 진행하세요."
+		}
+	}
+	guide += "\nUSB 케이블을 5초간 뺐다가 같은 포트에 다시 연결하세요."
+	if writing {
+		guide += " 일반 모드로 돌아오면 최종 확인 화면이 표시됩니다."
+	} else {
+		guide += " 스위치를 원래 위치로 돌려 주세요."
+	}
+	ui.Status(Return, guide)
+	return nil
+}
 
 func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	writing := r.Action != "backup"
@@ -257,11 +299,9 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	if !m.sameBoot(first) {
 		return changed
 	}
-	if !writing {
-		ui.Status(Return, "백업 완료. NRF52BOOT를 안전하게 꺼낸 뒤 키보드를 다시 연결하고 스위치를 원래 위치로 돌려 주세요.")
-		return nil
+	if fail := m.guideReturn(ctx, first, writing, ui); fail != nil || !writing {
+		return fail
 	}
-	ui.Status(Return, returnGuide)
 	returned, fail := m.normal(ctx, k, first, 120*time.Second)
 	if fail != nil {
 		return fail
@@ -333,18 +373,29 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		return ctx.Err()
 	}
 	// Write only from validated memory. Never retry even on a short write.
-	if err := m.Device.Write(second, approved.Image, guard); err != nil {
-		if err == fileChanged {
-			return fileChanged
-		}
-		if err == context.Canceled {
-			return canceled
-		}
+	transferErr := m.Device.Write(second, approved.Image, guard)
+	switch transferErr {
+	case fileChanged:
+		return fileChanged
+	case context.Canceled:
+		return canceled
+	case device.ErrTransfer, device.ErrSync, device.ErrClose:
+		ui.Status(Info, "[6/6] "+transferErr.Error()+" 케이블을 유지하세요. USB 재연결만 확인합니다.")
+	case nil:
+		ui.Status(Info, "[6/6] 파일 전송 완료 · 케이블을 연결한 채 USB 재연결을 기다려 주세요.")
+	default:
 		return uncertain
 	}
-	ui.Status(Info, "[6/6] 파일 전송 완료 · 케이블을 연결한 채 USB 재연결을 기다려 주세요.")
 	if _, f := m.normal(ctx, returned, second, 60*time.Second); f != nil {
+		ui.Status(Info, "같은 키보드의 USB 재연결을 확인할 수 없습니다.")
 		return uncertain
+	}
+	if transferErr != nil {
+		msg := "같은 키보드의 USB 재연결을 확인했습니다. "
+		if transferErr == device.ErrSync {
+			msg += "동기화 도중 키보드가 재부팅됐을 수 있습니다. "
+		}
+		return &Failure{8, msg + "펌웨어 기록 결과는 불확실합니다. 다시 기록하지 말고 입력 동작과 코드 영역을 확인하세요."}
 	}
 	ui.Status(Info, "USB 재연결 확인. 스위치를 원래 위치로 돌려 주세요. 펌웨어 내용과 실제 입력은 아직 확인되지 않았습니다.")
 	if r.Action == "install" {

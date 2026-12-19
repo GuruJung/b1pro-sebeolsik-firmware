@@ -20,11 +20,16 @@ def decode(data, *, snapshot=False):
     count, remainder = divmod(len(data), BLOCK.size)
     require(0 < count <= FLASH_END // 256 and not remainder, "UF2 size")
     payload = bytearray()
+    family = FAMILY
     for i in range(count):
         magic, tag, flags, addr, size, num, total, chip, chunk, end = BLOCK.unpack_from(
             data, i * BLOCK.size)
         require((magic, tag, end) == MAGIC, "magic")
-        require(flags == 0x2000 and chip == FAMILY, "target")
+        # Observed only on the 071A bootloader's read-only CURRENT.UF2.
+        if (snapshot and i == 0 and addr == START and addr + count * 256 == 0xEA000
+                and chip == 0x239A0029):
+            family = chip
+        require(flags == 0x2000 and chip == family, "target")
         require(total == count and i == num and size == 256, "number/size")
         if i == 0:
             base = addr

@@ -175,3 +175,48 @@ func TestGuardRunsAfterLastUSBScan(t *testing.T) {
 		t.Fatal("last-minute revocation ignored", err, statErr)
 	}
 }
+
+type transferProbe struct {
+	fail  string
+	calls string
+}
+
+func (p *transferProbe) Write(data []byte) (int, error) {
+	p.calls += "W"
+	switch p.fail {
+	case "short":
+		return len(data) - 1, nil
+	case "write":
+		return 0, errors.New("private file path")
+	}
+	return len(data), nil
+}
+func (p *transferProbe) Sync() error {
+	p.calls += "S"
+	if p.fail == "sync" {
+		return errors.New("private file path")
+	}
+	return nil
+}
+func (p *transferProbe) Close() error {
+	p.calls += "C"
+	if p.fail == "close" {
+		return errors.New("private file path")
+	}
+	return nil
+}
+
+func TestTransferOnce(t *testing.T) {
+	for _, tc := range []struct {
+		failure, calls string
+		want           error
+	}{
+		{"", "WSC", nil}, {"write", "WC", ErrTransfer}, {"short", "WC", ErrTransfer},
+		{"sync", "WSC", ErrSync}, {"close", "WSC", ErrClose},
+	} {
+		p := &transferProbe{fail: tc.failure}
+		if err := transferOnce(p, []byte("synthetic")); err != tc.want || p.calls != tc.calls {
+			t.Fatalf("%q: got %v %s", tc.failure, err, p.calls)
+		}
+	}
+}

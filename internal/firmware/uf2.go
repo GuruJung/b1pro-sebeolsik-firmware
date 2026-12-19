@@ -64,6 +64,12 @@ func decode(image []byte, snapshot bool) ([]byte, error) {
 	le := binary.LittleEndian
 	base := int(le.Uint32(image[12:]))
 	count := len(image) / Block
+	// This 071A bootloader reports a different ID in CURRENT.UF2 only.
+	// Require the observed geometry and the same ID on every block.
+	family := uint32(Family)
+	if snapshot && base == Start && base+count*Payload == 0xEA000 && le.Uint32(image[28:]) == 0x239A0029 {
+		family = 0x239A0029
+	}
 	if base%Payload != 0 || base > Start || base+count*Payload > flashEnd ||
 		(!snapshot && (base != Start || base+count*Payload > Limit)) {
 		return nil, invalid
@@ -75,7 +81,7 @@ func decode(image []byte, snapshot bool) ([]byte, error) {
 		if le.Uint32(b) != magic0 || le.Uint32(b[4:]) != magic1 || le.Uint32(b[508:]) != magicEnd ||
 			le.Uint32(b[8:]) != familyFlag || le.Uint32(b[12:]) != uint32(addr) ||
 			le.Uint32(b[16:]) != Payload || le.Uint32(b[20:]) != uint32(i) ||
-			le.Uint32(b[24:]) != uint32(count) || le.Uint32(b[28:]) != Family {
+			le.Uint32(b[24:]) != uint32(count) || le.Uint32(b[28:]) != family {
 			return nil, invalid
 		}
 		if addr >= Start && addr < Limit {

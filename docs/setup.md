@@ -35,4 +35,4 @@ SHA-256 f60e1bbca6b1992bbae97f48dcfdddcf7bd6b44aaee483696a72aba1b4d093c1
 
 ## 출처
 
-[Keychron ZMK](https://github.com/Keychron/zmk/tree/c284513085c005edf5f9a52b28c8090cc6ed01d2)의 보드, shield 및 2.4GHz 사전 빌드 라이브러리를 사용한다. 제조사 ESB 패치와 [참고 프로젝트](https://github.com/goyamamoto/zmk-kb1-usjis/tree/3a0f2b03aa994ddd42a6655fcf776b718dc58d1f)의 고정 manifest와 빌드 준비 절차를 이용한다. 참조 manifest의 라이선스는 firmware/zmk/config/LICENSE.reference에 보관했다. libhangul은 LGPL-2.1 계열의 로컬 검증용 동적 라이브러리다. 타사 바이너리와 이를 연결한 펌웨어의 재배포 권한은 별도로 확인해야 한다.
+[Keychron ZMK](https://github.com/Keychron/zmk/tree/c284513085c005edf5f9a52b28c8090cc6ed01d2)의 보드, shield 및 2.4GHz 사전 빌드 라이브러리를 사용한다. 제조사 ESB 패치와 [참고 프로젝트](https://github.com/goyamamoto/zmk-kb1-usjis/tree/3a0f2b03aa994ddd42a6655fcf776b718dc58d1f)의 고정 manifest와 빌드 준비 절차를 이용한다. 참조 manifest의 라이선스는 firmware/zmk/config/LICENSE.reference에 보관했다. libhangul은 LGPL-2.1 계열의 로컬 검증용 동적 라이브러리다. 실제로 링크한 구성 요소와 공개 보류 사유는 [071A 펌웨어 재배포 검토](firmware-redistribution.md)를 참고한다.

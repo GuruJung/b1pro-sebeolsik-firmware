@@ -90,9 +90,9 @@ func (c *Console) yes(question string) bool {
 }
 func (c *Console) Confirm(s manager.Summary) bool {
 	fmt.Fprintf(c.Out, "\n[4/6] 최종 확인 · Keychron B1 Pro ANSI 3434:071A\n파일 %s\n%s\n", c.FileLabel(s.Source), Describe(s.Package))
-	verb := "설치"
+	action := "설치를"
 	if s.Action == "restore" {
-		verb = "복원"
+		action = "복원을"
 		fmt.Fprintln(c.Out, "현재 상태는 자동 백업되지 않습니다. 다른 사람이 만든 백업은 복원하지 마세요.")
 		if !c.yes("직접 만든 백업입니까?") {
 			return false
@@ -101,7 +101,7 @@ func (c *Console) Confirm(s manager.Summary) bool {
 		fmt.Fprintln(c.Out, "백업 완료 ·", c.FileLabel(s.BackupPath))
 	}
 	fmt.Fprintln(c.Out, "키맵과 Bluetooth 페어링이 사라질 수 있습니다. 다시 부트로더에 진입하면 자동 기록합니다.")
-	return c.yes(verb + "를 승인하시겠습니까?")
+	return c.yes(action + " 승인하시겠습니까?")
 }
 
 func (c *Console) Main(status, version string) (string, bool) {

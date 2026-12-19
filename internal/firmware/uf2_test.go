@@ -82,3 +82,42 @@ func TestMalformedUF2(t *testing.T) {
 		t.Fatal("accepted oversized payload")
 	}
 }
+
+func Test071aBootloaderReadback(t *testing.T) {
+	want := testfixture.Synthetic(7)
+	const count = (0xEA000 - firmware.Start) / firmware.Payload
+	raw := make([]byte, count*firmware.Block)
+	for i := range count {
+		b := raw[i*firmware.Block:][:firmware.Block]
+		if i*firmware.Block < len(want) {
+			copy(b, want[i*firmware.Block:])
+		} else {
+			copy(b, want[:firmware.Block])
+			copy(b[32:], "private-region-test")
+		}
+		binary.LittleEndian.PutUint32(b[12:], firmware.Start+uint32(i)*firmware.Payload)
+		binary.LittleEndian.PutUint32(b[20:], uint32(i))
+		binary.LittleEndian.PutUint32(b[24:], count)
+		binary.LittleEndian.PutUint32(b[28:], 0x239A0029)
+	}
+	got, err := firmware.Snapshot(raw)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatal("expected only the canonical application", err)
+	}
+	for _, offset := range []int{28, 96 + 10, len(raw) - firmware.Block + 28} {
+		raw[offset] ^= 1
+		if _, err := firmware.Snapshot(raw); err == nil {
+			t.Fatalf("accepted corruption at %d", offset)
+		}
+		raw[offset] ^= 1
+	}
+	// Even with correct code coverage, the alternate ID is never writable
+	// and is accepted for reads only at the observed CURRENT.UF2 length.
+	short := raw[:len(want)]
+	for i := range len(short) / firmware.Block {
+		binary.LittleEndian.PutUint32(short[i*firmware.Block+24:], uint32(len(short)/firmware.Block))
+	}
+	if _, err := firmware.Snapshot(short); err == nil || firmware.Validate(short, false) == nil || firmware.Validate(short, true) == nil {
+		t.Fatal("alternate ID escaped the read-only geometry")
+	}
+}

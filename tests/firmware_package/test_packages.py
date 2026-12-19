@@ -75,6 +75,27 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.validate(bad)
 
+    def test_071a_readback_family_is_snapshot_only(self):
+        image = synthetic(7)
+        count = (0xEA000 - uf2.START) // 256
+        raw = bytearray()
+        for i in range(count):
+            addr = uf2.START + 256 * i
+            payload = image[512*i+32:512*i+288] if addr < uf2.LIMIT else b"private-region-test"
+            raw.extend(uf2.BLOCK.pack(*uf2.MAGIC[:2], 0x2000, addr, 256, i, count,
+                                      0x239A0029, payload, uf2.MAGIC[2]))
+        backup = package.snapshot(raw, "nRF52840-test")
+        self.assertEqual(package.validate(backup, "backup").image, image)
+        raw[-512+28] ^= 1
+        with self.assertRaises(ValueError):
+            package.snapshot(raw, "nRF52840-test")
+        short = raw[:len(image)]
+        for i in range(len(short) // 512):
+            struct.pack_into("<I", short, 512*i+24, len(short) // 512)
+        for snapshot in (True, False):
+            with self.assertRaises(ValueError):
+                uf2.decode(short, snapshot=snapshot)
+
     def test_extended_snapshot_strips_storage_mbr_boot_and_padding(self):
         original = synthetic()
         count = uf2.FLASH_END // 256

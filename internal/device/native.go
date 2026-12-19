@@ -220,12 +220,30 @@ func (n Native) writeImage(b Boot, data []byte, guard func() error, current func
 		dst.Close()
 		return err
 	}
-	written, err := dst.Write(data)
-	if err == nil && written == len(data) {
-		err = dst.Sync()
+	return transferOnce(dst, data)
+}
+
+// Keep filesystem errors (which can include private paths) out of diagnostics.
+var (
+	ErrTransfer = errors.New("파일 쓰기 완료를 확인할 수 없습니다.")
+	ErrSync     = errors.New("전체 파일을 썼으나 드라이브 동기화 결과를 확인할 수 없습니다.")
+	ErrClose    = errors.New("드라이브 동기화 후 파일 닫기 결과를 확인할 수 없습니다.")
+)
+
+func transferOnce(dst interface {
+	io.WriteCloser
+	Sync() error
+}, data []byte) error {
+	if written, err := dst.Write(data); err != nil || written != len(data) {
+		dst.Close()
+		return ErrTransfer
 	}
-	if closeErr := dst.Close(); err != nil || written != len(data) || closeErr != nil {
-		return errors.New("펌웨어 전송 결과를 확인할 수 없습니다.")
+	if err := dst.Sync(); err != nil {
+		dst.Close()
+		return ErrSync
+	}
+	if err := dst.Close(); err != nil {
+		return ErrClose
 	}
 	return nil
 }
