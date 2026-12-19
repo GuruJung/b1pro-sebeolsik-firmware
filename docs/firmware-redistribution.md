@@ -4,6 +4,18 @@
 
 **두 판 모두 공개 보류.** [MIT License](../LICENSE)는 권리를 보유한 자체 코드에 적용한다. Launcher 소스를 제거해도 외부 코드와 완성된 펌웨어의 배포 권리는 별도 검토 대상이다. CLI 0.7.0 ZIP에 넣는 자체 `LICENSE`와 Go 관련 `THIRD-PARTY-NOTICES.txt`는 관리자용이다.
 
+### 배포판 검토 결론
+
+검토 대상은 [Mac과 Parallels Windows에서 시험한 배포판](release-checks.md#시험에-사용한-빌드)이다. 검증 커밋 `18b8e7e`와 통합 커밋 `0c2111d`의 소스 트리가 같다. 배포판 UF2의 SHA-256은 `50b2535457606dba28b58e2279fbe266ce51492121afd8f8b4d8c4b018244ec1`이다.
+
+빌드 입력 918개와 플래시에 배치된 라이브러리 오브젝트 272개를 대조했다. 이 빌드에서는 기존판의 GPL Launcher 구현을 Nordic 코드와 함께 링크하지 않았고 Launcher 전용 USB 인터페이스도 제외했다. 사전 컴파일된 2.4GHz 라이브러리 내부의 코드 출처는 미확인이다. `review.json`에는 검토 대기, 고지 누락, 빌드 범위 미승인 항목이 남아 있다.
+
+| 구분 | 공개 전 남은 조건 |
+|---|---|
+| 2.4GHz 라이브러리 | [Keychron README](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/README.md)와 [24G 빌드 파일](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/app/src/24G/CMakeLists.txt)만으로는 네 오브젝트 전체의 적용 조건이 명확하지 않다. 제3자가 071A용 업데이트에 포함해 재배포할 수 있는 근거와 필요한 고지를 확인한다. |
+| Nordic LED·Keychron 패치·GCC | LED의 [Nordic 5-Clause](https://github.com/nrfconnect/sdk-nrf/blob/main/LICENSE) 준수, Zephyr 패치의 적용 조건과 변경 표시, 링크된 런타임에 대한 [GCC 예외](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.1.0/COPYING.RUNTIME) 적용 근거를 기록한다. |
+| 타사 고지 | ZMK·Zephyr·Nordic HAL·CMSIS·TinyCrypt의 파일별 조건에 맞춰 고지를 완성한다. TinyCrypt의 ECC 파일은 Kenneth MacKay와 Intel 양쪽 고지를 포함한다. |
+
 ### 실제 빌드와 검토 목록
 
 [의존성 목록](../firmware/dependencies.json)의 `west`는 원출처, 경로, 프로젝트 이름과 고정 리비전을 담는다. manifest에만 있는 저장소와 실제 컴파일·링크 입력을 구분한다. 빌드 중 [감사 도구](../scripts/firmware_audit.py)가 아래 자료를 `build/standalone/`에 남긴다.
@@ -35,19 +47,21 @@ python3 scripts/firmware_audit.py release
 
 배포판 패키지를 만들 때 서명 여부와 관계없이 기술 검사를 다시 실행한다. 감사 출력 경로에 심볼릭 링크나 하드 링크가 있으면 기록을 중단한다. 공개 후보에는 권리와 고지 검사도 적용한다. 실패하면 이전 후보의 고지와 감사 보고서를 재사용하지 않는다. 통과한 후보는 `build/b1pro-071a-standalone.b1fw`와 같은 위치에 자체 MIT 고지와 사용한 구성 요소의 고지를 담은 `.notices.txt`, 소스 커밋·검토 목록·증거·UF2·패키지·고지 해시를 연결한 `.audit.json`을 둔다. 배포용 패키지 내부는 기존 세 파일을 유지한다.
 
-현재는 실제 배포판 서명과 그 파일을 이용한 실물 설치도 보류한다. 실물 시험용 서명이 필요하면 권리와 시험 범위를 먼저 재검토한다. [실물 복원과 공개 조건](release-checks.md)이 확인되기 전에는 서명한 결과라도 게시하지 않는다.
+Mac과 Parallels Windows에서는 별도 시험 키로 서명한 로컬 시험본을 설치하고 기존판을 복원했다. 일반 관리자는 시험 서명을 거부했다. [두 환경의 사후 코드 대조](release-checks.md)는 이 시험본의 기록 결과만 확인한다.
+
+정식 배포 키를 사용한 배포판 서명과 그 후보의 실물 검증은 보류 중이다. 권리와 고지 검사를 통과한 뒤에도 [최종 후보의 설치·복원과 공개 승인](release-checks.md#배포-조건)을 별도로 확인한다.
 
 ## 기존판의 검토 기록
 
-2026-12-17 검토 결과, **현재 세벌식 펌웨어의 공개 배포를 보류한다.** 대상은 Keychron B1 Pro ANSI n-version USB `3434:071A`의 11번째 설치본이다. 아래는 배포 판단을 위한 기술 조사다. 권리자가 금지했다는 결론이나 법률 의견은 아니다.
+2026-12-17에 검토한 대상은 Keychron B1 Pro ANSI n-version USB `3434:071A`의 11번째 설치본이다. 아래의 Launcher 링크와 GPL·Nordic 양립 여부에 관한 검토는 이 기존판에 한정한다. 공개 보류는 프로젝트의 배포 판단이며 권리자가 금지했다는 결론이나 법률 의견은 아니다.
 
 | 배포하려는 파일 | 현재 판단 |
 | --- | --- |
-| Mac용 관리자 `b1fw` ZIP | [Developer ID 서명·Apple 공증 없이 배포](desktop-build.md#mac용-미공증-zip-배포)하기로 했다. 검사한 arm64 ZIP에는 실행 파일과 Go 관련 고지만 들어 있다. 관리자 자체 코드의 라이선스, 의존성 고지와 [공개 전 검사](release-checks.md)는 따로 마친다. |
+| Mac용 관리자 `b1fw` ZIP | [Developer ID 서명·Apple 공증 없이 배포](desktop-build.md#mac용-미공증-zip-배포)하기로 했다. 당시 0.6.0 arm64 ZIP에는 실행 파일과 Go 관련 고지만 들어 있었다. 0.7.0 ZIP에는 자체 MIT 고지 `LICENSE`도 포함한다. 펌웨어는 동봉하지 않는다. |
 | 펌웨어 `.b1fw` 또는 UF2 | 둘 다 같은 실행 코드를 전달한다. 무료 공개, 전자서명, 관리자와 별도 다운로드 중 어느 방식으로도 아래 권리 문제가 해소되지 않는다. |
 | 직접 빌드할 코드와 설명서 | 자체 변경분의 라이선스와 포함된 타사 자료의 조건을 확인한 범위에서 제공한다. 의존성은 사용자가 원출처에서 받도록 한다. 이 프로젝트에서 타사 소스 묶음, 정적 라이브러리, 생성한 타사 수정본, 개인 백업은 게시하지 않는다. 빌드 결과의 재배포까지 허용한다고 안내하지 않는다. |
 
-## 실제 포함된 코드
+## 기존판에 실제 포함된 코드
 
 [Keychron ZMK 고정 버전](https://github.com/Keychron/zmk/tree/c284513085c005edf5f9a52b28c8090cc6ed01d2)의 [최상위 MIT 고지](https://github.com/Keychron/zmk/blob/c284513085c005edf5f9a52b28c8090cc6ed01d2/LICENSE)와 파일별 헤더를 대조했다. 설정에서 `CONFIG_ZMK_LAUNCHER=y`, `CONFIG_ZMK_NRF_24G_ECB=y`를 확인했다. 아래 주소는 최종 링크 맵에서 각 오브젝트의 크기가 0보다 큰 `.text` 입력 섹션 하나씩을 뽑은 예다.
 
@@ -81,7 +95,7 @@ python3 scripts/firmware_audit.py release
 
 #### GPL을 선택하면 공개할 수 있는 범위
 
-**현재 구성에서는 Nordic 5-Clause와 GPL v2·v3를 함께 충족해 결합된 펌웨어를 배포하기 어렵다.** 2.4GHz 라이브러리를 071A 업데이트에 넣을 수 있다고 가정해도 결론은 같다. [LED 코드와 피드백을 합치는 단계](../firmware/zmk/vendor_hooks.py#L26-L34)에서 Nordic 코드가 수정되고, 이 코드와 GPL Launcher가 같은 실행 파일에 링크된다.
+**기존판에서는 Nordic 5-Clause와 GPL v2·v3를 함께 충족해 결합된 펌웨어를 배포하기 어렵다.** 2.4GHz 라이브러리를 071A 업데이트에 넣을 수 있다고 가정해도 결론은 같다. [LED 코드와 피드백을 합치는 단계](../firmware/zmk/vendor_hooks.py#L26-L34)에서 Nordic 코드가 수정되고, 이 코드와 GPL Launcher가 같은 실행 파일에 링크된다.
 
 | 대상 | 판단 |
 | --- | --- |
@@ -102,13 +116,13 @@ python3 scripts/firmware_audit.py release
 - [nrfx_clock.c](https://github.com/zephyrproject-rtos/hal_nordic/blob/249199ec5a5c31d170659921048764e96d05cc0e/nrfx/drivers/src/nrfx_clock.c)는 BSD-3-Clause를 명시한다. 바이너리 배포 자료에 저작권·조건·면책 고지를 반영한다. Nordic 코드마다 조건이 다르다. `libgcc.a`의 런타임 예외 적용 여부와 나머지 모듈·헤더도 최종 빌드별로 확인한다.
 - [펌웨어 패키지](firmware-package.md) 내부는 세 파일로 고정되어 있다. 필요한 고지와 소스 제공 안내는 실제 배포 방식에 맞춰 패키지와 함께 제공한다. 관리자 ZIP의 Go 관련 고지는 펌웨어를 다루지 않는다.
 
-## 공개 보류를 해제하려면
+## 기존판의 공개 보류를 해제하려면
 
 1. Keychron에 적용 라이선스, 대응 소스, 제3자의 업데이트 배포 권한, 필요한 고지와 예외의 근거를 서면으로 요청한다. Keychron의 권한이 미치지 않는 코드라면 해당 권리자의 허가나 별도 라이선스도 확인한다.
 2. 전체에 걸쳐 양립 가능한 조건과 소스 제공 방법을 확보하거나, 허가가 불분명한 부분을 호환 가능한 구현으로 대체한다. 별도 허가 없이 의무를 함께 충족할 수 없다면 바이너리 공개를 계속 보류한다. Launcher 사용자 배정, LED, 무선 기능을 임의로 삭제하지 않는다.
 3. 최종 후보로 링크 맵과 고지 목록을 다시 대조하고, 필요한 소스와 빌드 절차를 실제로 제공할 수 있는지 확인한다. 구현을 바꾸면 [기능 및 실물 검사](testing.md)를 다시 진행한다.
 
-## 근거와 재확인 방법
+## 기존판의 근거와 재확인 방법
 
 - 11번째 설치본의 패키지 빌드 표기는 `ea6c362f39e94113e0f5bc06ab2c25bf4630365c`다. 맵을 보관한 빌드의 `source-head`는 `8668bd2b60db01338aae5c95203d71bebaa6fefb`다. 두 커밋의 `core/`, `firmware/`, `scripts/`에 차이가 없고 패키지에서 추출한 UF2와 보관한 UF2가 일치했다. 따라서 동일 이미지의 링크 근거로 사용했다.
 - UF2 SHA-256은 `00b258b65f5900ead3532d6223ac291db5021190336c5655afd852dc51e4b6f5`다. 24G 아카이브 SHA-256은 `618309d96ca333f4ad6c190e300261513bc7e8bb6d41e979d54f9884d9b315d7`다.
