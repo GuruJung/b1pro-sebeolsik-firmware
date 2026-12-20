@@ -34,7 +34,7 @@ bash scripts/build-firmware.sh lang-probe
 bash scripts/verify-uf2.sh --all
 ```
 
-마지막 검사는 설치 순서에서 만든 `baseline`과 복구 이미지도 읽는다. `lang-probe`는 언어키 실험용이다. 두 세벌식 빌드의 UF2와 개발용 패키지는 [빌드 산출물](../README.md#펌웨어-빌드)을 참조한다. [검사 절차](testing.md)에 따라 기존판 이미지가 분리 전 기준과 같은지 비교한다.
+마지막 검사는 설치 순서에서 만든 `baseline`과 복구 이미지도 읽는다. `lang-probe`는 언어키 실험용이다. 두 세벌식 빌드의 UF2와 개발용 패키지는 [빌드 산출물](developer-guide.md#펌웨어-빌드)을 참조한다. [검사 절차](testing.md)에 따라 기존판 이미지가 분리 전 기준과 같은지 비교한다.
 
 ## 복구와 안전
 
