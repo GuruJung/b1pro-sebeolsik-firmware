@@ -67,10 +67,10 @@ func TestMenuAndVerify(t *testing.T) {
 	if code := a.interactive(); code != 0 || !strings.Contains(out.String(), "출처 미인증") {
 		t.Fatal(code, out.String())
 	}
-	if !strings.Contains(out.String(), "관리자 v1.0.0") {
+	if !strings.Contains(out.String(), "관리자 v1.1.0") {
 		t.Fatal(out.String())
 	}
-	for action, want := range map[string]string{"version": "b1fw 1.0.0", "help": "관리자 v1.0.0"} {
+	for action, want := range map[string]string{"version": "b1fw 1.1.0", "help": "관리자 v1.1.0"} {
 		out.Reset()
 		if a.execute(manager.Request{Action: action}) != 0 || !strings.Contains(out.String(), want) {
 			t.Fatal(out.String())

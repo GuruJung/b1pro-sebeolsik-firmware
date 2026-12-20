@@ -81,31 +81,24 @@ bash scripts/build-firmware.sh standalone
 
 ### 관리자 준비와 파일 검사
 
-GitHub 릴리스 1.0.0의 관리자는 개발용 파일을 검사만 할 수 있습니다. Mac에 [Go 1.27.5](https://go.dev/dl/)를 설치하고 이 소스의 저장소 루트에서 관리자를 빌드하세요. 자체 검사가 통과하고 **`help`에 `install-dev`가 표시되는지** 확인하세요. 버전 번호만으로는 구별할 수 없습니다.
+[최신 릴리스](https://github.com/GuruJung/b1pro-sebeolsik-firmware/releases/latest)에서 컴퓨터에 맞는 관리자 ZIP과 `SHA256SUMS`를 받아 [해시 확인 후 실행](firmware-manager.md#시작하기)하세요. 공통 펌웨어 ZIP은 필요 없습니다. 관리자 자체 빌드는 [선택 사항](desktop-build.md)입니다.
+
+**4. 펌웨어 파일 검사 → 8. 파일 경로 직접 입력**에서 직접 만든 `.b1fw`의 전체 경로를 입력하세요. 키보드를 연결하기 전에도 검사할 수 있습니다.
+
+명령어를 쓰려면 압축을 푼 관리자 폴더에 직접 만든 `.b1fw`를 복사한 뒤 그 폴더에서 실행하세요. 아래 예시에서 Windows PowerShell은 `./b1fw`를 `.\b1fw.exe`로 바꾸세요. Launcher 미지원판은 검사와 설치 모두 파일명을 `b1pro-071a-standalone.b1fw`로 바꾸세요.
 
 ```bash
-mkdir -p build/local
-CGO_ENABLED=0 go build -mod=readonly -trimpath -o build/local/b1fw ./cmd/b1fw
-./build/local/b1fw --selftest
-./build/local/b1fw help
-```
-
-Windows에서는 [Windows x64 빌드 절차](desktop-build.md#windows-x64)를 마치고 PowerShell에서 `.\build\cli\b1fw.exe help`를 확인하세요. 아래 명령의 `./build/local/b1fw`를 `.\build\cli\b1fw.exe`로 바꾸고 Mac에서 만든 패키지의 실제 경로를 사용하세요.
-
-키보드를 연결하기 전에 설치할 패키지를 검사합니다. 아래 예시는 Launcher 지원판입니다. 미지원판은 검사와 설치 명령 모두 파일 경로를 `build/b1pro-071a-standalone.b1fw`로 바꾸세요.
-
-```bash
-./build/local/b1fw verify build/b1pro-071a-sebeolsik390.b1fw
+./b1fw verify b1pro-071a-sebeolsik390.b1fw
 ```
 
 `3434:071A`, Launcher 지원 여부, **개발용 · 미서명**, 빌드 커밋과 사양 및 무결성 검사 결과를 확인하세요. 패키지 SHA-256은 빌드 마지막에 출력된 값과 대조할 수 있습니다. 개발용은 파일 버전이 없어도 됩니다. 정식 파일은 [Ed25519 서명](firmware-package.md)을 확인하는 2번(`install`) 전용입니다. 서명 검사에 실패하면 중단하세요.
 
 ### 설치와 취소
 
-[복구 절차](recovery.md)를 먼저 확인하고 키맵을 따로 보관하세요. **B1 Pro ANSI 3434:071A 한 대**만 Win·Cable로 맞춰 USB 데이터 케이블로 연결하세요. 메뉴를 쓰려면 저장소 루트에서 `./build/local/b1fw`를 실행한 뒤 **6. 개발용 펌웨어 설치 → 8. 파일 경로 직접 입력**에서 검사한 파일의 경로를 입력하세요. 명령어로 시작하려면 다음과 같이 실행하세요.
+[복구 절차](recovery.md)를 먼저 확인하고 키맵을 따로 보관하세요. **B1 Pro ANSI 3434:071A 한 대**만 Win·Cable로 맞춰 USB 데이터 케이블로 연결하세요. 관리자 메뉴의 **6. 개발용 펌웨어 설치 → 8. 파일 경로 직접 입력**에서 검사한 파일의 전체 경로를 입력하세요. 명령어로 시작하려면 다음과 같이 실행하세요.
 
 ```bash
-./build/local/b1fw install-dev build/b1pro-071a-sebeolsik390.b1fw
+./b1fw install-dev b1pro-071a-sebeolsik390.b1fw
 ```
 
 1. 백업 기본 위치는 홈 폴더의 `B1Pro-Backups`입니다. 다른 위치는 명령 끝에 `--backup-dir "기존 로컬 폴더"`를 붙여 지정하세요. 메뉴에서는 Enter로 기본 위치를 선택합니다.
@@ -169,7 +162,7 @@ bash scripts/eval.sh
 
 [Checks](https://github.com/GuruJung/b1pro-sebeolsik-firmware/actions/workflows/checks.yml)는 `main`에 푸시하거나 PR을 열면 Linux, macOS 두 아키텍처, Windows에서 검사합니다. 일반 실행에서는 설치 파일을 보관하지 않습니다.
 
-정식 `v1.0.0`에는 `keep_cli`를 사용하지 않습니다. [배포 절차](desktop-build.md#정식-배포-전에-확인할-사항)에서 검증한 커밋으로 관리자 ZIP만 비공개 초안에 올립니다. [펌웨어 재배포 검토](firmware-redistribution.md)와 실물 근거 대조를 통과한 경우에만 서명된 펌웨어 ZIP과 해시 목록을 별도로 추가합니다.
+정식 릴리스에는 `keep_cli`를 사용하지 않습니다. [배포 절차](desktop-build.md#정식-배포-전에-확인할-사항)에서 검증한 커밋으로 관리자 ZIP만 비공개 초안에 올립니다. [펌웨어 재배포 검토](firmware-redistribution.md)와 실물 근거 대조를 통과한 경우에만 기존 서명본을 담은 펌웨어 ZIP 원본과 새 해시 목록을 별도로 추가합니다.
 
 ## 입력 처리 시 주의할 점
 

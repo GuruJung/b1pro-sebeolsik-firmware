@@ -6,10 +6,34 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import distribution as dist
 import draft_upload as upload
+
+
+class ManagerTests(unittest.TestCase):
+    def test_manager_archives(self):
+        self.assertEqual(upload.TAG, "v1.1.0")
+        self.assertEqual(upload.ARCHIVES, {target: f"b1fw-1.1.0-{target}.zip"
+                                           for target in ("macos-arm64", "macos-amd64", "windows-amd64")})
+        self.assertEqual(set(upload.ARCHIVES.values()), dist.TARGETS.keys())
+
+    def test_extracted_cli_checks(self):
+        version = "b1fw 1.1.0"
+        usage = "관리자 v1.1.0 · 3434:071A\n  b1fw verify 파일\n  b1fw install-dev 파일.b1fw"
+        result = "모의 설치·복원 검사 통과"
+        with patch.object(dist, "run_cli", side_effect=[version, usage, result]) as run, patch("builtins.print"):
+            dist.check_cli("binary")
+            self.assertEqual(run.call_args_list, [call("binary", arg) for arg in ("version", "help", "--selftest")])
+        for outputs in (("b1fw 1.0.0", usage, result),
+                        (version, usage.replace("1.1.0", "1.0.0"), result),
+                        (version, usage.replace("install-dev", "install"), result),
+                        (version, usage, "failed")):
+            with self.subTest(outputs=outputs), patch.object(dist, "run_cli", side_effect=outputs), \
+                    self.assertRaises(ValueError):
+                dist.check_cli("binary")
 
 
 class DraftTests(unittest.TestCase):
@@ -29,15 +53,15 @@ class DraftTests(unittest.TestCase):
                    TESTED_SHA256=self.digest, GITHUB_STEP_SUMMARY=str(self.summary))
         stack.enter_context(patch.dict(os.environ, env))
         stack.enter_context(patch.object(upload, "Path", lambda path: Path(folder.name) / path))
-        binary = Path(folder.name) / "build/cli" / self.name
-        binary.parent.mkdir(parents=True)
-        binary.write_bytes(data)
-        self.draft = dict(id=42, draft=True, prerelease=False, tag_name="v1.0.0",
+        self.binary = Path(folder.name) / "build/cli" / self.name
+        self.binary.parent.mkdir(parents=True)
+        self.binary.write_bytes(data)
+        self.draft = dict(id=42, draft=True, prerelease=False, tag_name="v1.1.0",
                           target_commitish=self.sha, assets=[])
         self.asset = dict(id=123, state="uploaded", name=self.name, size=len(data),
                           digest="sha256:" + self.digest)
         self.responses = {"git/ref/heads/main": {"object": {"sha": self.sha}},
-                          "git/matching-refs/tags/v1.0.0": [], "releases/42": self.draft}
+                          "git/matching-refs/tags/v1.1.0": [], "releases/42": self.draft}
         self.writes = []
         stack.enter_context(patch.object(upload, "request", self.request))
 
@@ -58,9 +82,16 @@ class DraftTests(unittest.TestCase):
             self.stage()
         self.assertEqual(self.writes, [("releases/42/assets?name=" + self.name, b"synthetic")])
 
+    def test_missing_manager(self):
+        self.binary.rename(self.binary.with_name("b1fw-1.0.0-macos-arm64.zip"))
+        with self.assertRaises(SystemExit):
+            self.stage()
+        self.assertFalse(self.writes)
+
     def test_wrong_draft(self):
-        for field, value in (("id", 1), ("draft", False), ("prerelease", True), ("tag_name", "other"),
-                             ("target_commitish", "main"), ("assets", [{"name": "unknown"}])):
+        for field, value in (("id", 1), ("draft", False), ("prerelease", True), ("tag_name", "v1.0.0"),
+                             ("target_commitish", "main"), ("target_commitish", "b" * 40),
+                             ("assets", [{"name": "b1fw-1.0.0-macos-arm64.zip"}])):
             with self.subTest(field=field), patch.dict(self.draft, {field: value}), self.assertRaises(SystemExit):
                 self.stage()
         self.assertFalse(self.writes)
@@ -77,7 +108,7 @@ class DraftTests(unittest.TestCase):
             upload.stage(self.sha, "42", self.target, "b" * 40)
         with patch.dict(self.responses["git/ref/heads/main"]["object"], sha="changed"), self.assertRaises(SystemExit):
             self.stage()
-        self.responses["git/matching-refs/tags/v1.0.0"] = [{"ref": "refs/tags/v1.0.0"}]
+        self.responses["git/matching-refs/tags/v1.1.0"] = [{"ref": "refs/tags/v1.1.0"}]
         with self.assertRaises(SystemExit):
             self.stage()
         self.assertFalse(self.writes)

@@ -18,6 +18,10 @@
 
 실물의 `CURRENT.UF2`는 Family ID `0x239A0029`와 주소 구간 `[0x1000, 0xEA000)`을 사용했다. 이 조합은 읽기 전용 스냅샷에서만 3,728개 블록 전체의 ID와 주소가 일치하는 경우 허용한다. 071A 디스크립터와 실행 벡터를 검증하고 `0xD4000`부터는 버린다. 저장용 UF2는 기존 `0xADA52840`으로 다시 구성한다. 설치·복원 패키지 내부에는 다른 ID를 허용하지 않는다.
 
+## 기존 펌웨어 ZIP 재사용
+
+관리자와 펌웨어는 독립적으로 버전을 관리한다. 관리자 1.1.0과 함께 배포하는 펌웨어는 `v1.0.0`의 `b1pro-sebeolsik390-1.0.0.zip` 그대로다. 서명된 파일의 `firmware.version`은 `1.0.0`, 빌드 커밋은 `a594f1c00191325f3ea3a1e6a99129bbfaf257fd`다. [원본 검증](desktop-build.md#기존-펌웨어-검증)과 [조립 및 재검증](desktop-build.md#로컬-조립과-재검증)만 수행한다. 아래 키 생성·빌드·서명 절차를 다시 실행하지 않는다.
+
 ## 개발자 작업
 
 [빌드 환경](desktop-build.md)의 Python을 사용한다. 최초 키 등록 시 신뢰하는 개발자 Mac의 저장소 외부 보안 폴더에 전용 Ed25519 비밀키를 생성한다. 기존 키가 있으면 다시 만들지 않는다. 아래 예시는 새 키 경로와 공개키 경로 모두 비어 있을 때만 실행한다.
@@ -48,7 +52,9 @@ bash scripts/build-firmware.sh standalone
 bash scripts/build-firmware.sh sebeolsik390
 ```
 
-기존판의 `--build`와 `--legacy`는 이번 공개 범위에서 제외한다. 배포판은 [의존성 검토](firmware-redistribution.md), [공개 조건](release-checks.md#배포-조건)과 최종 커밋의 [검사](testing.md)를 먼저 확인한다. `python3 scripts/firmware_audit.py check`만으로 승인하지 않는다. `build/standalone/review.json`의 문제 0건과 `python3 scripts/firmware_audit.py release` 성공을 모두 요구한다. 새 UF2를 보관한 시험본과 바이트 단위로 대조한다.
+### 펌웨어 1.0.0 서명 절차
+
+기존판의 `--build`와 `--legacy`는 공개 범위에서 제외한다. 배포판은 [의존성 검토](firmware-redistribution.md), [공개 조건](release-checks.md#배포-조건)과 최종 커밋의 [검사](testing.md)를 먼저 확인한다. `python3 scripts/firmware_audit.py check`만으로 승인하지 않는다. `build/standalone/review.json`의 문제 0건과 `python3 scripts/firmware_audit.py release` 성공을 모두 요구한다. 새 UF2를 보관한 시험본과 바이트 단위로 대조한다.
 
 모든 선행 검사를 마친 깨끗한 최종 커밋에서 기존 키와 등록된 공개키의 일치를 확인하고 아래 한 프로세스에만 저장소 밖의 키 경로를 전달한다. `key`는 신뢰하는 로컬 환경에서만 지정하고 키와 경로는 출력하지 않는다.
 
@@ -56,7 +62,7 @@ bash scripts/build-firmware.sh sebeolsik390
 B1FW_SIGNING_KEY="$key" python3 scripts/package-firmware.py --standalone
 ```
 
-서명 직후 `build/b1pro-071a-standalone`의 `.b1fw`, `.notices.txt`, `.audit.json`을 읽기 전용으로 대조한다. 서명 후 `preflight`를 다시 실행하면 고지와 감사 결과가 무효화된다. [배포 조립과 재검증](desktop-build.md#정식-배포-전에-확인할-사항)에서 서명, 커밋과 UF2를 재확인한다. 바깥 `b1pro-sebeolsik390-1.0.0.zip`에는 `b1pro-071a-standalone.b1fw`와 `b1pro-071a-standalone.notices.txt`만 넣는다. 감사 결과와 원시 UF2는 공개하지 않는다.
+서명 직후 `build/b1pro-071a-standalone`의 `.b1fw`, `.notices.txt`, `.audit.json`을 읽기 전용으로 대조한다. 서명 후 `preflight`를 다시 실행하면 고지와 감사 결과가 무효화된다. [당시 배포 조립과 재검증](https://github.com/GuruJung/b1pro-sebeolsik-firmware/blob/v1.0.0/docs/desktop-build.md#정식-배포-전에-확인할-사항)에서 서명, 커밋과 UF2를 재확인한다. 바깥 `b1pro-sebeolsik390-1.0.0.zip`에는 `b1pro-071a-standalone.b1fw`와 `b1pro-071a-standalone.notices.txt`만 넣는다. 감사 결과와 원시 UF2는 공개하지 않는다.
 
 산출물은 build/ 아래에 둔다. 서명용 키를 Docker, 공개 CI, 시험용 가상 장치로 넘기지 않는다. [재배포 권한](firmware-redistribution.md)과 실기 검증이 확보되기 전에는 공개하지 않는다.
 

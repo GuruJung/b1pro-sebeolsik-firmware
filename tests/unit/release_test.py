@@ -27,15 +27,16 @@ from test_packages import synthetic
 spec = importlib.util.spec_from_file_location("packager", ROOT / "scripts/package-firmware.py")
 packager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
-COMMIT = "a" * 40
+COMMIT = release.FIRMWARE_COMMIT
+MANAGER_COMMIT = "b" * 40
 
 
-def git(args, **kwargs):
+def git(args, *, commit=COMMIT, **kwargs):
     if args[:1] != ["git"]:
         raise AssertionError("unexpected external command")
     if "status" in args:
         return b""
-    return COMMIT if kwargs.get("text") else COMMIT.encode()
+    return commit if kwargs.get("text") else commit.encode()
 
 
 class Release(unittest.TestCase):
@@ -45,7 +46,7 @@ class Release(unittest.TestCase):
         os.chdir(tmp)
         self.enterContext(redirect_stdout(StringIO()))
         self.enterContext(patch.dict(os.environ, B1FW_SIGNING_KEY=""))
-        self.enterContext(patch.object(subprocess, "check_output", side_effect=git))
+        self.git = self.enterContext(patch.object(subprocess, "check_output", side_effect=git))
         self.key = Ed25519PrivateKey.generate()
         self.enterContext(patch.object(signature, "embedded_key", return_value=self.key.public_key()))
         self.image = synthetic(3, 512)
@@ -141,7 +142,18 @@ class Release(unittest.TestCase):
                                Settings=[dict(Key=k, Value=v) for k, v in settings.items()]))
 
     def managers(self):
-        self.revision = COMMIT
+        self.output = Path("output")
+        self.firmware = Path(release.FIRMWARE)
+        self.trial = Path("trial.uf2")
+        self.trial.write_bytes(self.image)
+        self.files = release.candidate(COMMIT, self.trial)
+        self.firmware.write_bytes(dist.archive(self.files))
+        self.enterContext(patch.object(release, "FIRMWARE_SHA256", dist.digest(self.firmware.read_bytes())))
+        self.enterContext(patch.object(release, "PACKAGE_SHA256", dist.digest(self.files[release.PACKAGE.name])))
+        self.enterContext(patch.object(release, "NOTICES_SHA256", dist.digest(self.files[release.NOTICES.name])))
+
+        self.git.side_effect = lambda args, **kwargs: git(args, commit=MANAGER_COMMIT, **kwargs)
+        self.revision = MANAGER_COMMIT
         Path("tool").mkdir()
         Path("tool/LICENSE").write_bytes(b"License")
         self.enterContext(patch.object(dist, "go", side_effect=self.fake_go))
@@ -163,20 +175,24 @@ class Release(unittest.TestCase):
                 data = bytearray(256)
                 data[:2], data[60], data[64:70], data[88:90] = b"MZ", 64, b"PE\0\0\x64\x86", b"\x0b\x02"
                 binary.write_bytes(data)
-            body = dist.archive(dist.manager_files(binary, target, COMMIT))
+            body = dist.archive(dist.manager_files(binary, target, MANAGER_COMMIT))
             (Path("managers") / name).write_bytes(body)
             checks.append(dist.digest(body) + "  " + name + "\n")
-        self.output = Path("output")
-        self.args = (COMMIT, self.output, Path("trial.uf2"), Path("checksums"))
-        self.args[2].write_bytes(self.image)
+        self.args = (MANAGER_COMMIT, self.output, self.trial, Path("checksums"), self.firmware)
         self.args[3].write_bytes("".join(checks).encode())
 
     def test_assemble_verify_and_tamper(self):
         self.managers()
+        original_firmware = self.firmware.read_bytes()
         release.run(*self.args, managers=Path("managers"))
         release.run(*self.args)
         self.assertEqual(self.verify.call_count, 2)
-        self.assertEqual(len(list(self.output.iterdir())), 5)
+        names = ["b1fw-1.1.0-macos-arm64.zip", "b1fw-1.1.0-macos-amd64.zip",
+                 "b1fw-1.1.0-windows-amd64.zip", "b1pro-sebeolsik390-1.0.0.zip"]
+        self.assertCountEqual([p.name for p in self.output.iterdir()], [*names, "SHA256SUMS"])
+        self.assertEqual((self.output / names[-1]).read_bytes(), original_firmware)
+        sums = "".join(f"{dist.digest((self.output / name).read_bytes())}  {name}\n" for name in names)
+        self.assertEqual((self.output / "SHA256SUMS").read_bytes(), sums.encode())
         with self.assertRaises(ValueError):
             release.run(*self.args, managers=Path("managers"))
         for path in self.output.iterdir():
@@ -185,16 +201,61 @@ class Release(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises((ValueError, BadZipFile)):
                 release.run(*self.args)
             path.write_bytes(original)
-        self.revision = "f" * 40
+        self.revision = COMMIT
         with self.assertRaisesRegex(ValueError, "commit"):
             release.run(*self.args)
-        self.revision = COMMIT
-        self.verify.return_value = "wrong version"
-        with self.assertRaisesRegex(ValueError, "disagree"):
+        self.revision = MANAGER_COMMIT
+        message = self.verify.return_value
+        for old, new in ((COMMIT, MANAGER_COMMIT), ("1.0.0", "1.1.0")):
+            self.verify.return_value = message.replace(old, new)
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                release.run(*self.args)
+        self.verify.return_value = message
+        (self.output / release.FIRMWARE).unlink()
+        with self.assertRaisesRegex(ValueError, "asset"):
             release.run(*self.args)
+        (self.output / release.FIRMWARE).write_bytes(original_firmware)
         (self.output / "secret").write_bytes(b"fixture")
         with self.assertRaisesRegex(ValueError, "asset"):
             release.run(*self.args)
+
+    def test_reject_unapproved_inputs(self):
+        self.managers()
+        managers = Path("managers")
+        with self.assertRaisesRegex(ValueError, "approved commit"):
+            release.run(COMMIT, *self.args[1:], managers=managers)
+        self.trial.write_bytes(synthetic(1, 512))
+        with self.assertRaisesRegex(ValueError, "Tested UF2"):
+            release.run(*self.args, managers=managers)
+        self.trial.write_bytes(self.image)
+        self.firmware.write_bytes(self.firmware.read_bytes() + b"extra")
+        with self.assertRaisesRegex(ValueError, "original firmware ZIP"):
+            release.run(*self.args, managers=managers)
+        self.firmware.unlink()
+        with self.assertRaises(FileNotFoundError):
+            release.run(*self.args, managers=managers)
+        self.assertFalse(self.output.exists())
+
+    def test_independent_firmware_checks(self):
+        self.managers()
+        # Simulate a bad archive pin. Members, signature and trial still have to match.
+        for name in self.files:
+            changed = dist.archive({**self.files, name: b"changed"})
+            self.firmware.write_bytes(changed)
+            with patch.object(release, "FIRMWARE_SHA256", dist.digest(changed)), \
+                    self.assertRaisesRegex(ValueError, "package or notice"):
+                release.run(*self.args, managers=Path("managers"))
+        self.firmware.write_bytes(dist.archive(self.files))
+        with patch.object(release, "FIRMWARE_COMMIT", MANAGER_COMMIT), self.assertRaises(ValueError):
+            release.run(*self.args, managers=Path("managers"))
+        with patch.object(signature, "embedded_key", return_value=Ed25519PrivateKey.generate().public_key()), \
+                self.assertRaises(ValueError):
+            release.run(*self.args, managers=Path("managers"))
+        other_image = synthetic(1, 512)
+        self.trial.write_bytes(other_image)
+        with patch.object(manifest, "TESTED_UF2_SHA256", dist.digest(other_image)), self.assertRaises(ValueError):
+            release.run(*self.args, managers=Path("managers"))
+        self.assertFalse(self.output.exists())
 
     def test_zip_constraints(self):
         files = {"a": b"x", "b": b"y"}

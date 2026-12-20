@@ -1,4 +1,4 @@
-"""Shared constraints for the 1.0.0 archives built on the three native runners."""
+"""Shared constraints for the manager archives built on the three native runners."""
 from io import BytesIO
 import json
 import os
@@ -11,13 +11,13 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 from firmware_audit import digest, require
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.0"
+MANAGER_VERSION = "1.1.0"
 MODULE = "github.com/GuruJung/b1pro-sebeolsik-firmware"
 PUBLIC_KEY_SHA256 = "c1b2900267fe46aa9d4729de25d14da4abf53679dc182f61b0ed10cc46a184fb"
 TARGETS = {
-    f"b1fw-{VERSION}-macos-arm64.zip": ("darwin", "arm64"),
-    f"b1fw-{VERSION}-macos-amd64.zip": ("darwin", "amd64"),
-    f"b1fw-{VERSION}-windows-amd64.zip": ("windows", "amd64"),
+    f"b1fw-{MANAGER_VERSION}-macos-arm64.zip": ("darwin", "arm64"),
+    f"b1fw-{MANAGER_VERSION}-macos-amd64.zip": ("darwin", "amd64"),
+    f"b1fw-{MANAGER_VERSION}-windows-amd64.zip": ("windows", "amd64"),
 }
 NOTICE = "THIRD-PARTY-NOTICES.txt"
 LICENSE = "LICENSE"
@@ -168,8 +168,9 @@ def run_cli(binary, *args):
 def check_cli(binary):
     version = run_cli(binary, "version")
     help_text = run_cli(binary, "help")
-    require(version == "b1fw " + VERSION and "관리자 v" + VERSION in help_text
-            and "3434:071A" in help_text and "verify" in help_text, "Invalid CLI version or usage")
+    require(version == "b1fw " + MANAGER_VERSION and f"관리자 v{MANAGER_VERSION} " in help_text
+            and "3434:071A" in help_text and "b1fw verify " in help_text
+            and "b1fw install-dev " in help_text, "Invalid CLI version or usage")
     result = run_cli(binary, "--selftest")
     require(result == "모의 설치·복원 검사 통과", "Manager selftest failed")
     print(version, result)

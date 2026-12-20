@@ -8,8 +8,8 @@ import re
 import subprocess
 
 REPO = "GuruJung/b1pro-sebeolsik-firmware"
-TAG = "v1.0.0"
-ARCHIVES = {target: f"b1fw-1.0.0-{target}.zip"
+TAG = "v1.1.0"
+ARCHIVES = {target: f"b1fw-{TAG.removeprefix('v')}-{target}.zip"
             for target in ("macos-arm64", "macos-amd64", "windows-amd64")}
 
 

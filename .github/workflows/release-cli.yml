@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       draft_id:
-        description: '기존 v1.0.0 초안 ID (숫자)'
+        description: '기존 v1.1.0 초안 ID (숫자)'
         required: true
         type: string
       target:
