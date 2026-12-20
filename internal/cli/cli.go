@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/device"
 	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/manager"
@@ -21,12 +22,14 @@ const help = `B1 Pro 펌웨어 관리자 v` + version + ` · 세벌식 390
   b1fw info                          연결된 키보드 확인
   b1fw backup [--output 폴더]        현재 펌웨어 백업
   b1fw install 파일 [--backup-dir 폴더]  서명된 세벌식 .b1fw 설치
+  b1fw install-dev 파일.b1fw [--backup-dir 폴더]  미서명 개발용 세벌식 펌웨어 설치
   b1fw restore 파일                  직접 만든 .b1fw 복원
   b1fw verify 파일                   기기 없이 .b1fw 검사
   b1fw version                       버전
   b1fw help                          도움말
 
 일반 USB 모드의 B1 Pro ANSI 3434:071A 한 대를 데이터 케이블로 연결하세요.
+개발용 파일은 출처를 인증할 수 없습니다. 신뢰하는 소스에서 직접 빌드한 파일만 사용하세요.
 설치·복원은 Win·Cable에서 안내에 따라 Fn과 빼기(-)를 3초간 두 차례 누릅니다.
 첫 진입은 읽기 전용입니다. 일반 모드로 돌아와 승인한 뒤 두 번째 진입에서만 기록합니다.
 같은 포트를 권장합니다. 모드 전환 때 포트가 달라져도 유효한 USB 일련번호가 같으면 계속합니다.
@@ -50,7 +53,7 @@ func parse(args []string) (r manager.Request, ok bool) {
 			r.Folder = menu.Path(args[2])
 			ok = r.Folder != ""
 		}
-	case "verify", "restore", "install":
+	case "verify", "restore", "install", "install-dev":
 		if len(args) < 2 || len(args[1]) == 0 || args[1][0] == '-' {
 			return r, false
 		}
@@ -59,9 +62,9 @@ func parse(args []string) (r manager.Request, ok bool) {
 			return r, false
 		}
 		ok = len(args) == 2
-		if r.Action == "install" && len(args) == 4 && args[2] == "--backup-dir" {
+		if (r.Action == "install" || r.Action == "install-dev") && len(args) == 4 && args[2] == "--backup-dir" {
 			r.Folder = menu.Path(args[3])
-			ok = r.Folder != ""
+			ok = r.Folder != "" && !strings.HasPrefix(r.Folder, "--")
 		}
 	}
 	return
@@ -154,7 +157,7 @@ func (a app) interactive() int {
 		case "help", "info":
 			a.execute(r)
 			continue
-		case "install", "restore", "verify":
+		case "install", "install-dev", "restore", "verify":
 			if action == "install" && len(a.manager.Key) == 0 {
 				fmt.Fprintln(a.Out, "배포자 공개키가 없어 설치할 수 없습니다.")
 				continue

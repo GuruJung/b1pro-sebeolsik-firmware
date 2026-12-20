@@ -1,6 +1,6 @@
 # B1 Pro 펌웨어 관리자 CLI 빌드와 배포
 
-`b1fw` 1.0.0의 빌드와 공개 절차입니다. 사용자에게는 실행 파일 한 개와 라이선스 고지를 담은 ZIP을 제공합니다. 사용자는 Go나 Python을 설치할 필요가 없습니다. 사용 순서는 [펌웨어 관리자 사용 방법](firmware-manager.md)을 참고하세요.
+현재 소스에서 `b1fw`를 빌드하는 방법과 1.0.0 공개 절차입니다. 사용자에게는 실행 파일 한 개와 라이선스 고지를 담은 ZIP을 제공합니다. 사용자는 Go나 Python을 설치할 필요가 없습니다. 사용 순서는 [펌웨어 관리자 사용 방법](firmware-manager.md)을 참고하세요.
 
 ## Mac에서 관리자만 직접 빌드하기
 
@@ -11,9 +11,12 @@ mkdir -p build/local
 CGO_ENABLED=0 go build -mod=readonly -trimpath -o build/local/b1fw ./cmd/b1fw
 ./build/local/b1fw version
 ./build/local/b1fw --selftest
+./build/local/b1fw help
 ```
 
-자체 검사가 통과하면 `./build/local/b1fw`로 메뉴를 엽니다. 관리자만 빌드할 때는 Python, 펌웨어 빌드 환경이나 서명용 비밀키가 필요 없습니다. 펌웨어를 설치하려면 빌드한 소스에 [배포자 공개키](firmware-package.md)가 포함되어 있어야 합니다.
+자체 검사가 통과하면 `./build/local/b1fw`로 메뉴를 엽니다. 관리자만 빌드할 때는 Python, 펌웨어 빌드 환경이나 서명용 비밀키가 필요 없습니다. 정식 설치(`install`)에는 [배포자 공개키](firmware-package.md)가 필요합니다.
+
+[개발용 펌웨어 설치](developer-guide.md#개발용-펌웨어-설치)는 공개키 없이도 가능합니다. 빌드한 관리자의 `help`에서 `install-dev`를 확인하세요. GitHub 릴리스 1.0.0의 관리자는 개발용 파일을 검사만 할 수 있습니다.
 
 ## 개발 환경
 

@@ -82,18 +82,28 @@ func setup(t *testing.T, action string) (*scenario, Manager, Request) {
 	dir := t.TempDir()
 	s := &scenario{simulation: newSimulation(), source: filepath.Join(dir, "내 파일.b1fw")}
 	now := time.Now()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := Manager{Device: s, Key: pub, now: func() time.Time { return now }, pause: func(context.Context) { now = now.Add(time.Minute) }}
-	if action != "backup" {
-		data := testfixture.SignedTestPackage(testfixture.Synthetic(2), priv)
-		if action == "restore" {
-			data, err = packagefile.Snapshot(s.data, s.b.BoardID)
+	m := Manager{Device: s, now: func() time.Time { return now }, pause: func(context.Context) { now = now.Add(time.Minute) }}
+	var data []byte
+	switch action {
+	case "install":
+		pub, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if err != nil || os.WriteFile(s.source, data, 0600) != nil {
-			t.Fatal("fixture")
+		m.Key = pub
+		data = testfixture.SignedTestPackage(testfixture.Synthetic(2), priv)
+	case "install-dev":
+		data = packagefile.TestDevelopment(testfixture.Synthetic(2), packagefile.Classic)
+	case "restore":
+		var err error
+		data, err = packagefile.Snapshot(s.data, s.b.BoardID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if action != "backup" {
+		if err := os.WriteFile(s.source, data, 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return s, m, Request{action, s.source, dir}
@@ -154,7 +164,7 @@ func TestFirstVisitIdentity(t *testing.T) {
 		for _, ports := range []struct{ normal, boot string }{
 			{"port-one", "port-one"}, {"port-one", "port-two"}, {"", "port-two"}, {"port-one", ""}, {"", ""},
 		} {
-			for _, action := range []string{"backup", "install", "restore"} {
+			for _, action := range []string{"backup", "install", "install-dev", "restore"} {
 				t.Run(action+"/"+tc.name+"/"+ports.normal+"-"+ports.boot, func(t *testing.T) {
 					s, m, r := setup(t, action)
 					s.k.Serial, s.b.Serial = tc.normal, tc.boot
@@ -200,7 +210,7 @@ func TestFirstVisitIdentity(t *testing.T) {
 }
 
 func TestLaterTransitions(t *testing.T) {
-	for _, action := range []string{"install", "restore"} {
+	for _, action := range []string{"install", "install-dev", "restore"} {
 		for _, tc := range []struct {
 			name                    string
 			stage                   Stage
@@ -252,10 +262,16 @@ func TestLaterTransitions(t *testing.T) {
 }
 
 func TestSameModeReplacement(t *testing.T) {
+	for _, action := range []string{"install", "install-dev"} {
+		t.Run(action, func(t *testing.T) { testSameModeReplacement(t, action) })
+	}
+}
+
+func testSameModeReplacement(t *testing.T, action string) {
 	for _, stage := range []Stage{FirstVisit, SecondVisit} {
 		for _, field := range []string{"port", "token", "root"} {
 			t.Run(map[Stage]string{FirstVisit: "first", SecondVisit: "second"}[stage]+"/"+field, func(t *testing.T) {
-				s, m, r := setup(t, "install")
+				s, m, r := setup(t, action)
 				s.b.Port = "boot-port"
 				scans := 0
 				s.scanHook = func(v *device.Scan) {
@@ -285,7 +301,7 @@ func TestSameModeReplacement(t *testing.T) {
 }
 
 func TestUSBReenumeration(t *testing.T) {
-	for _, action := range []string{"backup", "install", "restore"} {
+	for _, action := range []string{"backup", "install", "install-dev", "restore"} {
 		t.Run(action, func(t *testing.T) {
 			s, m, r := setup(t, action)
 			gap := false
@@ -317,19 +333,32 @@ func TestRestoreWithoutCurrent(t *testing.T) {
 	}
 }
 func TestRejectWrongPackage(t *testing.T) {
-	for _, action := range []string{"install", "restore"} {
-		s, m, r := setup(t, action)
-		if action == "install" {
-			r.Action = "restore"
-		} else {
-			r.Action = "install"
-		}
-		if f := m.Run(t.Context(), r, s); f == nil || f.Code != 4 || s.writes != 0 || s.reads != 0 {
-			t.Fatal(f)
+	for _, fixture := range []string{"install", "install-dev", "restore"} {
+		for _, action := range []string{"install", "install-dev", "restore", "unknown"} {
+			if action == fixture {
+				continue
+			}
+			t.Run(fixture+"/"+action, func(t *testing.T) {
+				s, m, r := setup(t, fixture)
+				r.Action = action
+				code := 4
+				if action == "unknown" {
+					code = 2
+				}
+				if f := m.Run(t.Context(), r, s); f == nil || f.Code != code || s.stage != Info || s.approvals != 0 || s.writes != 0 || s.reads != 0 {
+					t.Fatalf("unexpected result: %v, stage %d", f, s.stage)
+				}
+			})
 		}
 	}
 }
 func TestFailClosed(t *testing.T) {
+	for _, action := range []string{"install", "install-dev"} {
+		t.Run(action, func(t *testing.T) { testFailClosed(t, action) })
+	}
+}
+
+func testFailClosed(t *testing.T, action string) {
 	for _, tc := range []struct {
 		name   string
 		code   int
@@ -381,7 +410,7 @@ func TestFailClosed(t *testing.T) {
 		{"reconnect failed", 8, func(s *scenario) { s.unplug = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, m, r := setup(t, "install")
+			s, m, r := setup(t, action)
 			s.b.Port = "boot-port"
 			tc.change(s)
 			f := m.Run(t.Context(), r, s)
@@ -397,11 +426,23 @@ func TestFailClosed(t *testing.T) {
 	}
 }
 func TestChangeAfterApproval(t *testing.T) {
+	for _, action := range []string{"install", "install-dev"} {
+		t.Run(action, func(t *testing.T) { testChangeAfterApproval(t, action) })
+	}
+}
+
+func testChangeAfterApproval(t *testing.T, action string) {
 	for _, name := range []string{"board", "boot id", "port", "other device", "firmware", "removed backup", "new backup", "new package", "duplicate", "ctrl-c"} {
 		t.Run(name, func(t *testing.T) {
-			s, m, r := setup(t, "install")
+			s, m, r := setup(t, action)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
+			if name != "port" {
+				s.finalScan = func() error {
+					t.Fatal("entered device write after a change")
+					return nil
+				}
+			}
 			s.stageHook = func(st Stage) {
 				if st != SecondVisit {
 					return
@@ -426,7 +467,11 @@ func TestChangeAfterApproval(t *testing.T) {
 					if name == "new package" {
 						path = s.source
 					}
-					data, err := packagefile.Snapshot(testfixture.Synthetic(9), s.b.BoardID)
+					// Change just the board or development variant, keeping the image intact.
+					data, err := packagefile.Snapshot(s.data, s.b.BoardID+"-other")
+					if name == "new package" && action == "install-dev" {
+						data = packagefile.TestDevelopment(testfixture.Synthetic(2), packagefile.Standalone)
+					}
 					if err != nil || os.WriteFile(path, data, 0600) != nil {
 						t.Fatal("replace")
 					}
@@ -458,17 +503,15 @@ func TestRestoreBoardMismatch(t *testing.T) {
 }
 
 func TestFilesRemovedDuringFinalDeviceCheck(t *testing.T) {
-	for _, op := range []string{"install-backup", "install-source", "restore-source"} {
-		t.Run(op, func(t *testing.T) {
-			action := "install"
-			if op == "restore-source" {
-				action = "restore"
-			}
-			s, m, r := setup(t, action)
+	for _, op := range []struct{ action, target string }{
+		{"install", "backup"}, {"install", "source"}, {"install-dev", "backup"}, {"install-dev", "source"}, {"restore", "source"},
+	} {
+		t.Run(op.action+"/"+op.target, func(t *testing.T) {
+			s, m, r := setup(t, op.action)
 			s.b.Port = "second-port"
 			s.finalScan = func() error {
 				path := s.source
-				if op == "install-backup" {
+				if op.target == "backup" {
 					path = s.saved
 				}
 				if err := os.Remove(path); err != nil {
@@ -501,7 +544,7 @@ func (s *remountScenario) ScanForReturn(b device.Boot) (device.Scan, error) {
 }
 
 func TestWaitDuringEject(t *testing.T) {
-	for _, action := range []string{"install", "restore"} {
+	for _, action := range []string{"install", "install-dev", "restore"} {
 		for _, mode := range []string{"return", "error", "cancel", "swapped"} {
 			t.Run(action+"/"+mode, func(t *testing.T) {
 				s, m, r := setup(t, action)
@@ -542,7 +585,7 @@ func (d *transferFailure) Write(b device.Boot, data []byte, guard func() error) 
 	return d.err
 }
 func TestUncertainTransferChecksUSBWithoutRetry(t *testing.T) {
-	for _, op := range []string{"install", "restore"} {
+	for _, op := range []string{"install", "install-dev", "restore"} {
 		for _, cause := range []error{device.ErrTransfer, device.ErrSync, device.ErrClose} {
 			for _, state := range []string{"returned", "missing", "swapped"} {
 				s, m, r := setup(t, op)
@@ -592,7 +635,7 @@ func (s *unmountScenario) Status(st Stage, msg string) {
 	s.scenario.Status(st, msg)
 }
 func TestReadOnlyReturnGuide(t *testing.T) {
-	for _, action := range []string{"backup", "install", "restore"} {
+	for _, action := range []string{"backup", "install", "install-dev", "restore"} {
 		for _, result := range []string{"success", "busy", "replaced", "read failed"} {
 			if action == "restore" && result == "read failed" {
 				continue
@@ -656,6 +699,71 @@ func TestStandaloneInstall(t *testing.T) {
 	}
 }
 
+func TestDevelopmentRejectsInvalidFiles(t *testing.T) {
+	raw := testfixture.Synthetic(3)
+	corrupt := packagefile.TestDevelopment(raw, packagefile.Classic)
+	corrupt[len(corrupt)/2] ^= 1
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"raw.uf2", raw},
+		{"renamed.b1fw", raw},
+		{"corrupt.b1fw", corrupt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m, r := setup(t, "install-dev")
+			r.Source = filepath.Join(r.Folder, tc.name)
+			if err := os.WriteFile(r.Source, tc.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if f := m.Run(t.Context(), r, s); f == nil || f.Code != 4 || s.stage != Info || s.reads != 0 || s.approvals != 0 || s.writes != 0 {
+				t.Fatalf("unexpected result: %v, stage %d", f, s.stage)
+			}
+		})
+	}
+}
+
+func TestDevelopmentInstall(t *testing.T) {
+	for _, variant := range []string{packagefile.Classic, packagefile.Standalone} {
+		t.Run(variant, func(t *testing.T) {
+			s, m, r := setup(t, "install-dev")
+			if err := os.WriteFile(r.Source, packagefile.TestDevelopment(testfixture.Synthetic(3), variant), 0600); err != nil {
+				t.Fatal(err)
+			}
+			checkDevelopmentInstall(t, s, m, r, variant)
+		})
+	}
+}
+
+func checkDevelopmentInstall(t *testing.T, s *scenario, m Manager, r Request, variant string) {
+	t.Helper()
+	pkg, err := packagefile.Load(r.Source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.approve = func(summary Summary) bool {
+		p := summary.Package
+		if summary.Request != r || p.Kind != packagefile.Development || p.Variant != variant || p.Version != "" || p.Digest != pkg.Digest {
+			t.Fatal("wrong approval summary")
+		}
+		saved, err := packagefile.Load(summary.BackupPath, nil)
+		if err != nil || saved.Kind != packagefile.Backup || saved.BoardID != s.b.BoardID || !bytes.Equal(saved.Image, s.data) ||
+			s.saved != summary.BackupPath || s.reads != 1 || s.writes != 0 {
+			t.Fatal("missing or incorrect backup before approval", err)
+		}
+		return true
+	}
+	if f := m.Run(t.Context(), r, s); f != nil || s.approvals != 1 || s.reads != 2 || s.writes != 1 || !bytes.Equal(s.data, pkg.Image) {
+		t.Fatalf("failure %v, approvals %d, reads %d, writes %d", f, s.approvals, s.reads, s.writes)
+	}
+	out := strings.Join(s.status, "\n")
+	if !strings.Contains(out, "미서명") || strings.Contains(out, "배포자 서명 확인") ||
+		!strings.Contains(out, "실제 입력은 아직 확인되지 않았습니다") || !strings.Contains(out, "mfskgw") {
+		t.Fatalf("wrong development guidance: %s", out)
+	}
+}
+
 func TestPythonCompatibility(t *testing.T) {
 	dir := os.Getenv("B1FW_COMPAT")
 	if dir == "" {
@@ -665,16 +773,27 @@ func TestPythonCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"renamed-development", "invalid-unknown", "invalid-snapshot", "invalid-sebeolsik390-standalone", "invalid-backup"} {
-		action := "install"
-		if name == "invalid-backup" {
-			action = "restore"
-		}
-		s, m, r := setup(t, action)
-		m.Key = key
-		r.Source = filepath.Join(dir, name+".b1fw")
-		if f := m.Run(t.Context(), r, s); f == nil || f.Code != 4 || s.approvals != 0 || s.writes != 0 || s.reads != 0 {
-			t.Fatalf("%s: %v", name, f)
-		}
+	for _, tc := range []struct{ name, variant string }{
+		{"development", packagefile.Classic}, {"renamed-development", packagefile.Standalone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m, r := setup(t, "install-dev")
+			r.Source = filepath.Join(dir, tc.name+".b1fw")
+			checkDevelopmentInstall(t, s, m, r, tc.variant)
+		})
+	}
+	for _, tc := range []struct{ action, name string }{
+		{"install", "development"}, {"install", "renamed-development"}, {"install", "invalid-unknown"},
+		{"install", "invalid-snapshot"}, {"install", "invalid-sebeolsik390-standalone"}, {"restore", "invalid-backup"},
+		{"install-dev", "invalid-sebeolsik390-standalone"}, {"install-dev", "renamed-release"}, {"restore", "renamed-development"},
+	} {
+		t.Run(tc.action+"/"+tc.name, func(t *testing.T) {
+			s, m, r := setup(t, tc.action)
+			m.Key = key
+			r.Source = filepath.Join(dir, tc.name+".b1fw")
+			if f := m.Run(t.Context(), r, s); f == nil || f.Code != 4 || s.approvals != 0 || s.writes != 0 || s.reads != 0 {
+				t.Fatalf("%s: %v", tc.name, f)
+			}
+		})
 	}
 }

@@ -56,11 +56,25 @@ func Snapshot(raw []byte, board string) ([]byte, error) {
 	return archive(data, image, nil)
 }
 
+func testManifest(image []byte, kind, variant string) ([]byte, error) {
+	p := Package{Kind: kind, Variant: variant, Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedAt: "2026-12-17T00:00:00Z", Image: image}
+	return p.manifest()
+}
+
+// TestDevelopment generates an unsigned, versionless fixture for the simulated device.
+func TestDevelopment(image []byte, variant string) []byte {
+	data, err := testManifest(image, Development, variant)
+	if err != nil {
+		return nil
+	}
+	result, _ := archive(data, image, nil)
+	return result
+}
+
 // TestRelease generates a signed in-memory fixture for the simulated device.
 // The key is supplied by the self-test and never added to the trust store.
 func TestRelease(image []byte, key ed25519.PrivateKey, variant string) []byte {
-	p := Package{Kind: Release, Variant: variant, Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CreatedAt: "2026-12-17T00:00:00Z", Image: image}
-	data, err := p.manifest()
+	data, err := testManifest(image, Release, variant)
 	if err != nil || len(key) != ed25519.PrivateKeySize {
 		return nil
 	}

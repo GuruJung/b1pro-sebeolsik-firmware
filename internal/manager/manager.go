@@ -223,9 +223,27 @@ func (m Manager) guideReturn(ctx context.Context, first device.Boot, writing boo
 	return nil
 }
 
+func requiredPackageKind(action string) string {
+	switch action {
+	case "install":
+		return packagefile.Release
+	case "install-dev":
+		return packagefile.Development
+	case "restore":
+		return packagefile.Backup
+	default:
+		return ""
+	}
+}
+
+// AcceptsPackage matches a validated package to a write action.
+func AcceptsPackage(action, kind string) bool {
+	return kind != "" && requiredPackageKind(action) == kind
+}
+
 func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 	writing := r.Action != "backup"
-	if writing && r.Action != "install" && r.Action != "restore" {
+	if writing && requiredPackageKind(r.Action) == "" {
 		return &Failure{2, "알 수 없는 작업입니다."}
 	}
 	k, fail := m.Detect()
@@ -247,12 +265,15 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		if err != nil {
 			return &Failure{4, err.Error()}
 		}
-		if r.Action == "install" && src.Kind != "release" || r.Action == "restore" && src.Kind != "backup" {
-			return &Failure{4, "설치는 서명된 배포용 파일, 복원은 개인 백업만 선택하세요."}
+		if !AcceptsPackage(r.Action, src.Kind) {
+			return &Failure{4, "선택한 작업과 파일 용도가 다릅니다. 정식 설치는 서명된 배포용 파일, 개발용 설치는 개발용 파일, 복원은 개인 백업만 선택하세요."}
 		}
-		if r.Action == "install" {
+		switch src.Kind {
+		case packagefile.Release:
 			ui.Status(Info, "[2/6] 설치 파일 무결성 및 배포자 서명 확인")
-		} else {
+		case packagefile.Development:
+			ui.Status(Info, "[2/6] 개발용 파일 사양 및 무결성 확인 · 미서명 · 출처를 확인할 수 없습니다. 신뢰하는 소스에서 직접 빌드한 파일만 사용하세요.")
+		case packagefile.Backup:
 			ui.Status(Info, "[2/6] 개인 백업 무결성 확인 · 서명과 출처는 확인할 수 없습니다. 현재 상태는 자동 백업되지 않습니다.")
 		}
 	}
@@ -346,7 +367,7 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		return changed
 	}
 	reportPortChange(ui, returned, second)
-	if r.Action == "install" {
+	if r.Action != "restore" {
 		if !m.safeFolder(second, folder) {
 			return changed
 		}
@@ -430,7 +451,7 @@ func (m Manager) Run(ctx context.Context, r Request, ui UI) *Failure {
 		return &Failure{8, msg + "펌웨어 기록 결과는 불확실합니다. 다시 기록하지 말고 입력 동작과 코드 영역을 확인하세요."}
 	}
 	ui.Status(Info, "USB 재연결 확인. 스위치를 원래 위치로 돌려 주세요. 펌웨어 내용과 실제 입력은 아직 확인되지 않았습니다.")
-	if r.Action == "install" {
+	if r.Action != "restore" {
 		ui.Status(Info, "iPad 하드웨어 키보드를 한국어 두벌식으로 설정하고 영어에서 Caps Lock을 누른 뒤 메모에 mfskgw를 입력하세요. 예상 결과는 ‘한글’입니다.")
 	} else {
 		ui.Status(Info, "복원한 펌웨어의 입력 동작을 직접 확인하세요.")

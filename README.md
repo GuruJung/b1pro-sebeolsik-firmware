@@ -220,6 +220,6 @@ unset B1FW_SIGNING_KEY
 bash scripts/build-firmware.sh sebeolsik390
 ```
 
-이렇게 만든 `.b1fw`는 서명되지 않아 펌웨어 관리자로 설치할 수 없습니다. 빌드 결과물을 USB 드라이브에 직접 복사하지 마세요.
+이 소스에서 [관리자를 빌드하고 실행하세요](docs/developer-guide.md#개발용-펌웨어-설치). **6. 개발용 펌웨어 설치 → 8. 파일 경로 직접 입력**에서 `build/b1pro-071a-sebeolsik390.b1fw`를 입력하세요. GitHub 릴리스 1.0.0의 관리자는 개발용 파일을 검사만 할 수 있습니다.
 
-[개발자 가이드에서 빌드 방법과 산출물 확인하기](docs/developer-guide.md#펌웨어-빌드)
+개발용 파일은 미서명이라 출처를 확인할 수 없습니다. 신뢰하는 소스에서 직접 만든 파일만 사용하고 USB 드라이브에 직접 복사하지 마세요.

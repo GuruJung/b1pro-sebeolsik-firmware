@@ -52,36 +52,68 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 
 ## 펌웨어 빌드
 
-**Keychron Launcher와 세벌식 390을 함께 쓰려면** Apple Silicon Mac에서 [개발 환경](setup.md)을 준비한 뒤 다음 명령으로 직접 빌드하세요.
+Apple Silicon Mac에서 [개발 환경](setup.md)을 준비하세요. 별도 체크아웃을 사용한다면 해당 경로에 맞게 `.local` 의존성과 가상 머신의 공유 폴더를 준비하세요. `unset`을 실행한 뒤 원하는 판의 빌드 명령을 선택하세요.
 
 ```bash
 unset B1FW_SIGNING_KEY
+# Keychron Launcher 지원
 bash scripts/build-firmware.sh sebeolsik390
-```
-
-이 빌드에서는 Launcher에서 직접 지정한 키가 우선합니다. 특정 Fn 단축키만 작동하지 않으면 같은 조합에 다른 기능을 지정했는지 확인하세요.
-
-Launcher를 포함한 빌드와 공개판은 세벌식 390 변환 코어를 공유합니다. [Esc 역할과 연결 시 영어 요청 설정](../README.md#사용자-설정)도 공유하며 어느 쪽에서든 공장 초기화를 완료하면 두 설정이 꺼집니다.
-
-공개한 세벌식 펌웨어를 소스에서 빌드하려면 `standalone`을 사용하세요. `baseline`은 공개 소스와 비교하기 위한 빌드입니다. 별도 체크아웃을 사용한다면 해당 경로에 맞게 `.local` 의존성과 가상 머신의 공유 폴더를 준비하세요.
-
-```bash
-unset B1FW_SIGNING_KEY
+# Keychron Launcher 미지원
 bash scripts/build-firmware.sh standalone
-bash scripts/build-firmware.sh baseline
 ```
+
+기존판(`sebeolsik390`)은 Launcher에서 직접 지정한 키가 우선합니다. 특정 Fn 단축키만 작동하지 않으면 같은 조합에 다른 기능을 지정했는지 확인하세요. 배포판(`standalone`)은 기본 키맵만 사용하며 이전 Launcher 설정을 지우지 않습니다.
+
+두 판은 세벌식 390 변환 코어와 [Esc 역할 및 연결 시 영어 요청 설정](../README.md#사용자-설정)을 공유합니다. 어느 쪽에서든 공장 초기화를 완료하면 두 설정이 꺼집니다.
 
 | 파일 | 용도 |
 |---|---|
-| `build/b1pro-071a-sebeolsik390.uf2` | Launcher를 포함한 세벌식 펌웨어 이미지 |
-| `build/b1pro-071a-sebeolsik390.manifest.json` | 대상 기기, 주소 범위, 크기, SHA-256, 소스 커밋 등 빌드 정보 |
-| `build/b1pro-071a-sebeolsik390.b1fw` | 이미지와 명세를 묶은 관리자용 패키지 |
-| `build/b1pro-071a-standalone` 뒤에 `.uf2`, `.manifest.json`, `.b1fw` | Launcher 없는 배포판의 이미지, 명세, 개발용 패키지 |
+| `build/b1pro-071a-sebeolsik390.b1fw` | Launcher 지원 · 개발용 `sebeolsik390` |
+| `build/b1pro-071a-standalone.b1fw` | Launcher 미지원 · 개발용 `sebeolsik390-standalone` |
+| 각 패키지와 같은 이름의 `.uf2`와 `.manifest.json` | 이미지와 빌드 정보(대상 기기, 주소 범위, 크기, SHA-256, 소스 커밋 등) |
 | `build/standalone/review.json` | 빌드별 의존성 검사와 공개 보류 사유 |
-| `build/b1pro-071a-baseline.uf2` | 공개 소스를 다시 빌드한 비교용 이미지 |
+| `build/b1pro-071a-baseline.uf2` | `bash scripts/build-firmware.sh baseline`으로 만드는 비교 전용 이미지 |
 | `.local/recovery/stock-071a.uf2` | 환경 준비 단계에서 받은 제조사 복구 이미지 |
 
-서명 없이 만든 `.b1fw`는 개발용이며 펌웨어 관리자로 설치할 수 없습니다. 배포용은 [Ed25519 서명 절차](firmware-package.md)에 따라 준비합니다. 개인키는 저장소 밖에 보관하세요. 빌드 산출물을 USB 드라이브에 직접 복사하지 마세요.
+## 개발용 펌웨어 설치
+
+**신뢰하는 소스에서 직접 만든 개발용 `.b1fw`만 사용하세요.** 미서명 파일의 SHA-256으로는 제작자나 안전성을 확인할 수 없습니다. [두 빌드](#펌웨어-빌드) 모두 아래 절차를 따릅니다. `baseline`과 단독 UF2는 설치할 수 없습니다. USB 드라이브에 직접 복사하지 마세요.
+
+### 관리자 준비와 파일 검사
+
+GitHub 릴리스 1.0.0의 관리자는 개발용 파일을 검사만 할 수 있습니다. Mac에 [Go 1.27.5](https://go.dev/dl/)를 설치하고 이 소스의 저장소 루트에서 관리자를 빌드하세요. 자체 검사가 통과하고 **`help`에 `install-dev`가 표시되는지** 확인하세요. 버전 번호만으로는 구별할 수 없습니다.
+
+```bash
+mkdir -p build/local
+CGO_ENABLED=0 go build -mod=readonly -trimpath -o build/local/b1fw ./cmd/b1fw
+./build/local/b1fw --selftest
+./build/local/b1fw help
+```
+
+Windows에서는 [Windows x64 빌드 절차](desktop-build.md#windows-x64)를 마치고 PowerShell에서 `.\build\cli\b1fw.exe help`를 확인하세요. 아래 명령의 `./build/local/b1fw`를 `.\build\cli\b1fw.exe`로 바꾸고 Mac에서 만든 패키지의 실제 경로를 사용하세요.
+
+키보드를 연결하기 전에 설치할 패키지를 검사합니다. 아래 예시는 Launcher 지원판입니다. 미지원판은 검사와 설치 명령 모두 파일 경로를 `build/b1pro-071a-standalone.b1fw`로 바꾸세요.
+
+```bash
+./build/local/b1fw verify build/b1pro-071a-sebeolsik390.b1fw
+```
+
+`3434:071A`, Launcher 지원 여부, **개발용 · 미서명**, 빌드 커밋과 사양 및 무결성 검사 결과를 확인하세요. 패키지 SHA-256은 빌드 마지막에 출력된 값과 대조할 수 있습니다. 개발용은 파일 버전이 없어도 됩니다. 정식 파일은 [Ed25519 서명](firmware-package.md)을 확인하는 2번(`install`) 전용입니다. 서명 검사에 실패하면 중단하세요.
+
+### 설치와 취소
+
+[복구 절차](recovery.md)를 먼저 확인하고 키맵을 따로 보관하세요. **B1 Pro ANSI 3434:071A 한 대**만 Win·Cable로 맞춰 USB 데이터 케이블로 연결하세요. 메뉴를 쓰려면 저장소 루트에서 `./build/local/b1fw`를 실행한 뒤 **6. 개발용 펌웨어 설치 → 8. 파일 경로 직접 입력**에서 검사한 파일의 경로를 입력하세요. 명령어로 시작하려면 다음과 같이 실행하세요.
+
+```bash
+./build/local/b1fw install-dev build/b1pro-071a-sebeolsik390.b1fw
+```
+
+1. 백업 기본 위치는 홈 폴더의 `B1Pro-Backups`입니다. 다른 위치는 명령 끝에 `--backup-dir "기존 로컬 폴더"`를 붙여 지정하세요. 메뉴에서는 Enter로 기본 위치를 선택합니다.
+2. 첫 안내에서 **Fn과 빼기(-)를 3초간** 누르세요. 관리자가 현재 코드를 자동 백업하고 다시 읽어 확인합니다. 실패하면 기록하지 않습니다. Mac에서는 **마운트 해제 완료**를 기다리고 Windows에서는 `NRF52BOOT`를 안전하게 꺼내세요. 해제 확인 후 USB 케이블을 5초간 뺐다가 다시 연결하세요. 자동 해제 실패 시 [관리자 안내](firmware-manager.md#설치와-복원은-두-번-진입합니다)를 따르세요.
+3. 일반 모드로 돌아오면 기기, 파일, Launcher 지원 여부, 미서명 표시와 백업 위치를 확인하세요. 승인하려면 최종 확인 화면에서 **`1`과 Enter**를 한 번 누르세요. 직접 빌드했는지 따로 묻거나 해시를 입력받지 않습니다. **`0` 또는 빈 입력**으로 취소하면 기록하지 않습니다.
+4. 두 번째 안내에서 **Fn과 빼기(-)를 다시 3초간** 누르세요. 관리자가 같은 기기와 승인한 파일을 확인하고 백업과 현재 코드를 대조한 뒤 한 번만 기록합니다. **기록 중에는 케이블을 뽑지 마세요.**
+
+**종료 코드 8이면 다시 기록하지 마세요.** 프로그램이 끝날 때까지 연결을 유지하고 파일과 백업을 보관한 뒤 [복구 안내](recovery.md)를 따르세요. USB 재연결만으로 기록 결과를 알 수 없습니다. [실제 입력](../README.md#ipad-설정과-첫-입력)도 확인하세요. 기록 결과를 확인한 뒤 이전 상태로 돌아가려면 **3. 백업한 펌웨어 복원**에서 본인의 설치 전 백업을 선택하세요. 복원 전에는 자동 백업이 없습니다.
 
 ## 펌웨어 관리자 실행과 패키징
 

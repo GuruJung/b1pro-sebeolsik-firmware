@@ -27,6 +27,11 @@ type Console struct {
 }
 
 func (c *Console) Line(prompt string) (string, bool) {
+	line, ok := c.readLine(prompt)
+	return strings.TrimSpace(line), ok
+}
+
+func (c *Console) readLine(prompt string) (string, bool) {
 	fmt.Fprint(c.Out, prompt+" > ")
 	type response struct {
 		line string
@@ -35,7 +40,8 @@ func (c *Console) Line(prompt string) (string, bool) {
 	done := make(chan response, 1)
 	go func() {
 		s, err := c.In.ReadString('\n')
-		done <- response{strings.TrimSpace(s), err == nil}
+		s = strings.TrimSuffix(s, "\n")
+		done <- response{strings.TrimSuffix(s, "\r"), err == nil}
 	}()
 	select {
 	case <-c.Context.Done():
@@ -69,20 +75,32 @@ func Describe(p *packagefile.Package) string {
 	version := p.Version
 	if version == "" {
 		version = "확인 불가"
+		if p.Kind == packagefile.Development {
+			version = "없음"
+		}
 	}
-	detail := "개발용 · 설치 불가"
+	var detail string
 	switch p.Kind {
 	case packagefile.Release:
 		detail = "배포자 서명 확인 · 빌드 " + p.Commit
+	case packagefile.Development:
+		detail = "개발용 · 미서명 · 출처를 확인할 수 없습니다.\n" +
+			"해시는 파일의 변경 여부만 확인하며 제작자나 안전성을 보증하지 않습니다.\n" +
+			"신뢰하는 소스에서 직접 빌드한 파일만 사용하세요.\n빌드 " + p.Commit
 	case packagefile.Backup:
 		detail = "개인 백업 · 출처 미인증 · " + Display(p.BoardID)
 	}
+	classic, standalone := "세벌식 390", "세벌식 390"
+	if p.Kind == packagefile.Release {
+		classic += " 기존판"
+		standalone += " 배포판"
+	}
 	switch p.Variant {
 	case packagefile.Classic:
-		detail = "세벌식 390 기존판 · Launcher 지원\n" + detail
+		detail = classic + " · Launcher 지원\n" + detail
 	case packagefile.Standalone:
-		detail = "세벌식 390 배포판 · Launcher 미지원\n" +
-			"배포판은 기본 키맵만 사용합니다. 저장된 Launcher 사용자 배정과 매크로를 적용하지 않으며 공장 초기화 때도 지우지 않습니다.\n" + detail
+		detail = standalone + " · Launcher 미지원\n" +
+			"기본 키맵만 사용합니다. 저장된 Launcher 사용자 배정과 매크로를 적용하지 않으며 공장 초기화 때도 지우지 않습니다.\n" + detail
 	}
 	return fmt.Sprintf("Keychron B1 Pro ANSI 3434:071A\n%s\n파일 버전 %s · %s\n사양 및 무결성 검사 통과 · SHA-256(패키지) %x", detail, version, p.CreatedAt, p.Digest)
 }
@@ -92,7 +110,7 @@ func (c *Console) yes(question string) bool {
 		return false
 	}
 	c.In.Discard(c.In.Buffered())
-	s, ok := c.Line(question + " [1 확인 / 0 취소, 기본 취소]")
+	s, ok := c.readLine(question + " [1 확인 / 0 취소, 기본 취소]")
 	return ok && s == "1"
 }
 func (c *Console) Confirm(s manager.Summary) bool {
@@ -105,6 +123,9 @@ func (c *Console) Confirm(s manager.Summary) bool {
 			return false
 		}
 	} else {
+		if s.Action == "install-dev" {
+			action = "개발용 펌웨어 설치를"
+		}
 		fmt.Fprintln(c.Out, "백업 완료 ·", c.FileLabel(s.BackupPath))
 	}
 	fmt.Fprintln(c.Out, "백업에는 앱 코드만 담깁니다. 설치·복원 중 키맵과 Bluetooth 페어링이 사라질 수 있습니다. 다시 부트로더에 진입하면 자동 기록합니다.")
@@ -123,6 +144,7 @@ func (c *Console) Main(status, version string) (string, bool) {
   3. 백업한 펌웨어 복원
   4. 펌웨어 파일 검사
   5. 키보드 정보 확인
+  6. 개발용 펌웨어 설치
 
   9. 사용 방법 및 문제 해결
   0. 종료
@@ -144,6 +166,8 @@ func (c *Console) Main(status, version string) (string, bool) {
 			return "verify", true
 		case "5":
 			return "info", true
+		case "6":
+			return "install-dev", true
 		case "9":
 			return "help", true
 		}
@@ -175,9 +199,11 @@ func (c *Console) File(action string, dirs []string, key ed25519.PublicKey) (str
 				continue
 			}
 			path := filepath.Join(dir, entry.Name())
-			p, err := packagefile.Load(path, key)
-			if action != "verify" && (err != nil || action == "install" && p.Kind != "release" || action == "restore" && p.Kind != "backup") {
-				continue
+			if action != "verify" {
+				p, err := packagefile.Load(path, key)
+				if err != nil || !manager.AcceptsPackage(action, p.Kind) {
+					continue
+				}
 			}
 			if number == 8 {
 				number++

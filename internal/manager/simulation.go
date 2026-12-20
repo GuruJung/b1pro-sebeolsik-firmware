@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/device"
+	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/packagefile"
 	"github.com/GuruJung/b1pro-sebeolsik-firmware/internal/testfixture"
 )
 
@@ -84,24 +85,34 @@ func SelfTest() error {
 	}
 	image := testfixture.Synthetic(2)
 	path := filepath.Join(dir, "모의 설치.b1fw")
-	if err := os.WriteFile(path, testfixture.SignedTestPackage(image, priv), 0600); err != nil {
-		return err
-	}
-	s := newSimulation()
-	s.b.Port = "boot-port"
-	original := s.data
-	m := Manager{Device: s, Key: pub}
-	if f := m.Run(context.Background(), Request{"install", path, dir}, s); f != nil {
-		return f
-	}
-	if s.writes != 1 || !bytes.Equal(s.data, image) {
-		return errors.New("install")
-	}
-	if f := m.Run(context.Background(), Request{"restore", s.saved, ""}, s); f != nil {
-		return f
-	}
-	if s.writes != 2 || s.reads != 2 || !bytes.Equal(s.data, original) {
-		return errors.New("restore")
+	for _, tc := range []struct {
+		action string
+		data   []byte
+		key    ed25519.PublicKey
+	}{
+		{"install", testfixture.SignedTestPackage(image, priv), pub},
+		{"install-dev", packagefile.TestDevelopment(image, packagefile.Classic), nil},
+		{"install-dev", packagefile.TestDevelopment(image, packagefile.Standalone), nil},
+	} {
+		if err := os.WriteFile(path, tc.data, 0600); err != nil {
+			return err
+		}
+		s := newSimulation()
+		s.b.Port = "boot-port"
+		original := s.data
+		m := Manager{Device: s, Key: tc.key}
+		if f := m.Run(context.Background(), Request{tc.action, path, dir}, s); f != nil {
+			return f
+		}
+		if s.approvals != 1 || s.reads != 2 || s.saved == "" || s.writes != 1 || !bytes.Equal(s.data, image) {
+			return errors.New(tc.action)
+		}
+		if f := m.Run(context.Background(), Request{"restore", s.saved, ""}, s); f != nil {
+			return f
+		}
+		if s.writes != 2 || s.reads != 2 || !bytes.Equal(s.data, original) {
+			return errors.New("restore")
+		}
 	}
 	return nil
 }

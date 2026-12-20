@@ -4,12 +4,15 @@
 
 - manifest에는 장치 프로파일, 펌웨어 종류와 버전, 시작 주소와 끝 주소(제외), 블록 수, 파일 길이와 SHA-256을 기록한다. 예측한 버전을 쓰지 않는다. 빌드는 소스 커밋, 백업은 Board-ID와 원본 종류를 기록한다. 시간은 UTC다.
 - release는 신뢰하는 공개키로 manifest 원본 바이트에 대한 Ed25519 서명을 확인한다. CLI가 독립적으로 계산한 실제 UF2 정보와 명세가 일치해야 한다. 공개키와 서명 개인키의 배포 경로를 분리한다.
+- development는 서명과 공개키 없이 사양, 실제 UF2 블록과 주소, SHA-256을 검사한다. 버전이 없는 파일도 허용한다. 무결성 검사는 제작자나 안전성을 보증하지 않는다. 신뢰하는 소스에서 직접 만든 파일만 사용한다.
 - backup은 같은 Board-ID 및 사양으로 제한하고 앱 코드 전 영역을 요구한다. 개인 백업의 출처를 인증하지 못하므로 사용자가 직접 만든 파일만 허용한다. 해시와 파일을 함께 바꾸는 공격을 막지 못한다.
 - 일반 UF2는 512바이트 블록당 256바이트를 담고 0x1000부터 연속이어야 한다. CURRENT.UF2는 두 번 읽어 대조하고 전체 코드 구간 [0x1000, 0xD4000)을 확보한다. 헤더와 패딩을 다시 만들고 코드 외 영역은 버린다. Family ID 0xADA52840, 071A 디스크립터, 초기 스택과 리셋 벡터를 확인한다. 다른 블록 체계나 일부 영역만 제공하는 부트로더는 거부한다.
 
 ### 판과 용도
 
 `device.variant`는 항상 `n-version`이다. `firmware.variant`는 release와 development에서 기존판 `sebeolsik390` 또는 배포판 `sebeolsik390-standalone`이다. backup은 `snapshot`만 허용한다. 1.0.0 정식 배포판은 서명 전에 `firmware.version`에 `1.0.0`을 기록한다. 기존판 `1.0.2-ZK`와 개발용·백업의 버전 처리 방식은 유지한다. 이 값은 기기에서 읽어 온 설치 버전이 아니다. CLI 0.7.0 이전 관리자는 배포판을 거부한다. 파일명 변경으로 판이나 용도가 바뀌지 않는다. 기존판과 백업은 양방향 v1 호환을 유지한다.
+
+`verify`는 세 용도를 모두 검사한다. 정식 설치(`install`)는 release, [개발용 설치](developer-guide.md#개발용-펌웨어-설치)(`install-dev`)는 development, 복원(`restore`)은 backup만 받는다. 서명 검사에 실패한 release를 development로 처리하지 않는다. `baseline`과 단독 UF2는 설치 대상에서 제외한다.
 
 ### 071A에서 확인한 읽기 전용 형식
 
@@ -55,11 +58,11 @@ B1FW_SIGNING_KEY="$key" python3 scripts/package-firmware.py --standalone
 
 서명 직후 `build/b1pro-071a-standalone`의 `.b1fw`, `.notices.txt`, `.audit.json`을 읽기 전용으로 대조한다. 서명 후 `preflight`를 다시 실행하면 고지와 감사 결과가 무효화된다. [배포 조립과 재검증](desktop-build.md#정식-배포-전에-확인할-사항)에서 서명, 커밋과 UF2를 재확인한다. 바깥 `b1pro-sebeolsik390-1.0.0.zip`에는 `b1pro-071a-standalone.b1fw`와 `b1pro-071a-standalone.notices.txt`만 넣는다. 감사 결과와 원시 UF2는 공개하지 않는다.
 
-산출물은 build/ 아래에 둔다. 서명용 키를 Docker, 공개 CI, 시험용 가상 장치로 넘기지 않는다. CLI는 development 패키지의 검사만 허용한다. 단독 UF2는 기록할 수 없다. [재배포 권한](firmware-redistribution.md)과 실기 검증이 확보되기 전에는 공개하지 않는다.
+산출물은 build/ 아래에 둔다. 서명용 키를 Docker, 공개 CI, 시험용 가상 장치로 넘기지 않는다. [재배포 권한](firmware-redistribution.md)과 실기 검증이 확보되기 전에는 공개하지 않는다.
 
 ## 설치 전후 백업을 파일로 대조하기
 
-개발용 Python 환경에서 다음 명령으로 서명된 설치 패키지와 설치 전후의 백업을 비교한다. 예시 파일명은 각자 보관한 파일에 맞춘다. 실제 USB 장치에 접근하거나 펌웨어를 기록하지 않는다.
+개발용 Python 환경에서 다음 명령으로 서명된 설치 패키지와 설치 전후의 백업을 비교한다. `--release`는 서명된 정식 파일 전용이며 미서명 개발용 패키지를 받지 않는다. 예시 파일명은 각자 보관한 파일에 맞춘다. 실제 USB 장치에 접근하거나 펌웨어를 기록하지 않는다.
 
 ```bash
 python3 -m b1fw.readback --release release.b1fw --before before.b1fw --after after.b1fw
