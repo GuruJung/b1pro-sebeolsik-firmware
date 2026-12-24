@@ -43,8 +43,6 @@ Keychron과 별개로 개발한 비공식 펌웨어입니다. iPadOS에서 Bluet
 
 [**최신 릴리스에서 파일 받기**](https://github.com/GuruJung/b1pro-sebeolsik-firmware/releases/latest)
 
-**이미 세벌식 펌웨어를 쓰고 계신가요?** 릴리스 안내에서 펌웨어가 바뀌지 않았다면 관리자만 업데이트하세요. 키보드에 펌웨어를 다시 설치할 필요가 없습니다.
-
 1. 컴퓨터에 맞는 **펌웨어 관리자 ZIP** 한 개와 `SHA256SUMS`를 받으세요. Mac은 ‘이 Mac에 관하여’에서 Apple 칩이면 `macos-arm64`, Intel이면 `macos-amd64`를 고르세요. Windows x64에서는 `windows-amd64`를 받으세요.
 2. **정식 펌웨어를 처음 설치한다면** 같은 페이지에서 공통 **세벌식 펌웨어 ZIP**도 받으세요. 릴리스 안내에 따라 받은 ZIP마다 SHA-256을 `SHA256SUMS`와 대조하세요. 출처가 불확실하거나 해시가 다르면 중단하세요.
 3. ZIP을 각각 한 번 풀고 Mac에서는 `b1fw`, Windows에서는 `b1fw.exe`를 실행하세요. [첫 실행 경고가 나오면 여기서 확인하세요.](#설치와-복원에-도움이-필요할-때)
