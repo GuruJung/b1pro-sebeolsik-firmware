@@ -1,8 +1,8 @@
-# iPad에서 쓰는 B1 Pro 세벌식 390
+# 아이패드(iPad)에서 쓰는 B1 Pro 세벌식 390
 
 [![기본 검사](https://github.com/GuruJung/b1pro-sebeolsik-firmware/actions/workflows/checks.yml/badge.svg)](https://github.com/GuruJung/b1pro-sebeolsik-firmware/actions/workflows/checks.yml)
 
-Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌식 390**으로 한글을 쓸 수 있습니다. iPad에 별도 앱을 설치할 필요가 없습니다.
+Keychron B1 Pro 키보드에 이 펌웨어를 설치하면 아이패드(또는 아이폰)에서 어떤 앱에서든 **세벌식 390**으로 한글을 쓸 수 있습니다. 아이패드에 별도 앱을 설치할 필요가 없습니다.
 
 평소처럼 **Caps Lock**이나 **Shift+Space**로 한영을 바꾸세요.
 
@@ -14,7 +14,7 @@ Keychron B1 Pro에 이 펌웨어를 설치하면 iPad에서 익숙한 **세벌�
 
 세벌식 390으로 **한글**을 칠 때는 영문 자판에서 `mfskgw` 자리를 누릅니다. B1 Pro가 이 입력을 두벌식 키 순서로 바꿔 보내면 iPad가 글자를 조합합니다.
 
-그래서 손은 세벌식으로 움직여도 **iPad의 한국어 자판은 두벌식**으로 설정합니다.
+그래서 손은 세벌식으로 움직여도 기본값인 **iPad의 한국어 자판은 두벌식**으로 설정합니다.
 
 ### 내 키보드도 사용할 수 있나요?
 
